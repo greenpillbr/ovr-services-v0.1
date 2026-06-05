@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import { useApp } from "@/lib/context"
@@ -11,25 +11,12 @@ import { Leaf, ClipboardList, User, LogOut } from "lucide-react"
 export default function DashboardPage() {
   const router = useRouter()
   const { auth, logout, resetEvaluator } = useApp()
-  const [isChecking, setIsChecking] = useState(true)
 
   useEffect(() => {
-    if (auth.isReady) {
-      if (!auth.user) {
-        router.push("/")
-      } else {
-        setIsChecking(false)
-      }
+    if (auth.isReady && !auth.user) {
+      router.push("/")
     }
   }, [auth.isReady, auth.user, router])
-
-  if (isChecking) {
-    return (
-      <div className="min-h-screen bg-[#f0f3fa] flex items-center justify-center">
-        <div className="animate-pulse text-[#2d5a27] text-xl">Carregando...</div>
-      </div>
-    )
-  }
 
   const handleNovaAvaliacao = () => {
     resetEvaluator()

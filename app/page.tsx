@@ -59,11 +59,6 @@ export default function HomePage() {
     setIsLoading(false)
   }
 
-  // Show nothing while auth is being checked to avoid flash
-  if (!auth.isReady) {
-    return null
-  }
-
   return (
     <main className="min-h-screen bg-[#f0f3fa] flex items-center justify-center p-4">
       <NeumorphicCard className="w-full max-w-md">

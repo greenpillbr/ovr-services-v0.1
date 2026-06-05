@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
@@ -18,28 +18,12 @@ import { Step5Resumo } from "./steps/step5-resumo"
 export default function AvaliadorPage() {
   const router = useRouter()
   const { auth, evaluator, prevStep, resetEvaluator } = useApp()
-  const [isChecking, setIsChecking] = useState(true)
 
-  // Check auth state
   useEffect(() => {
-    // Wait for auth to be ready
-    if (auth.isReady) {
-      if (!auth.user) {
-        router.push("/")
-      } else {
-        setIsChecking(false)
-      }
+    if (auth.isReady && !auth.user) {
+      router.push("/")
     }
   }, [auth.isReady, auth.user, router])
-
-  // Show loading while checking auth
-  if (isChecking) {
-    return (
-      <main className="min-h-screen bg-[#f0f3fa] flex items-center justify-center">
-        <div className="animate-pulse text-[#2d5a27] text-lg">Carregando...</div>
-      </main>
-    )
-  }
 
   const handleVoltar = () => {
     if (evaluator.currentStep === 1) {
