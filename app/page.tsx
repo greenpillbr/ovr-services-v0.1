@@ -15,19 +15,16 @@ export default function HomePage() {
   const [isLogin, setIsLogin] = useState(true)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
-  
-  // Form fields
   const [email, setEmail] = useState("")
   const [senha, setSenha] = useState("")
   const [nome, setNome] = useState("")
   const [organizacao, setOrganizacao] = useState("")
 
-  // Redirect if already logged in
   useEffect(() => {
-    if (auth.user) {
+    if (auth.isReady && auth.user) {
       router.push("/dashboard")
     }
-  }, [auth.user, router])
+  }, [auth.isReady, auth.user, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -58,8 +55,13 @@ export default function HomePage() {
     } catch {
       setError("Ocorreu um erro. Tente novamente.")
     }
-    
+
     setIsLoading(false)
+  }
+
+  // Show nothing while auth is being checked to avoid flash
+  if (!auth.isReady) {
+    return null
   }
 
   return (
@@ -87,8 +89,8 @@ export default function HomePage() {
             type="button"
             onClick={() => { setIsLogin(true); setError("") }}
             className={`flex-1 py-2 rounded-xl font-medium transition-all ${
-              isLogin 
-                ? "bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] text-[#2d5a27]" 
+              isLogin
+                ? "bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] text-[#2d5a27]"
                 : "text-gray-500"
             }`}
           >
@@ -98,8 +100,8 @@ export default function HomePage() {
             type="button"
             onClick={() => { setIsLogin(false); setError("") }}
             className={`flex-1 py-2 rounded-xl font-medium transition-all ${
-              !isLogin 
-                ? "bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] text-[#2d5a27]" 
+              !isLogin
+                ? "bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] text-[#2d5a27]"
                 : "text-gray-500"
             }`}
           >
@@ -126,7 +128,7 @@ export default function HomePage() {
               />
             </>
           )}
-          
+
           <NeumorphicInput
             type="email"
             placeholder="seu@email.com"
@@ -135,7 +137,7 @@ export default function HomePage() {
             onChange={setEmail}
             required
           />
-          
+
           <NeumorphicInput
             placeholder="••••••••"
             label="Senha"
@@ -155,8 +157,8 @@ export default function HomePage() {
             </motion.p>
           )}
 
-          <NeumorphicButton 
-            type="submit" 
+          <NeumorphicButton
+            type="submit"
             className="w-full mt-4"
             disabled={isLoading}
           >
@@ -164,7 +166,6 @@ export default function HomePage() {
           </NeumorphicButton>
         </form>
 
-        {/* Footer */}
         <p className="text-center text-xs text-gray-400 mt-6">
           Sistema de avaliação de propostas de serviços comunitários
         </p>
