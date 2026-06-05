@@ -66,25 +66,24 @@ export function Step2Verbos() {
       }
 
       const data = await response.json()
-      
-      // Map extracted verbs to VerbAnalysis with type detection
-      const novosVerbos = (data.verbos || []).map((verbo: string) => {
-        const lower = verbo.toLowerCase().trim()
-        let tipo: 'deontico' | 'epistemico' | 'dinamico' = 'dinamico'
-        let forca: 'forte' | 'fraco' = 'forte'
-        
-        // Try to find verb in our lists for classification
-        const verbInfo = TODOS_VERBOS.find(v => v.infinitivo === lower)
-        if (verbInfo) {
-          tipo = verbInfo.tipo
-          forca = verbInfo.forca
-        }
+
+      if (!data.verbos || data.verbos.length === 0) {
+        setError('A IA não identificou verbos nesta descrição. Tente detalhar melhor o serviço ou adicione verbos manualmente.')
+        setVerbosIdentificados([])
+        return
+      }
+
+      // The API already returns classified verbs ({ verbo, infinitivo, tipo, forca }).
+      // Use the AI classification directly, but reconcile with our dictionaries when there's a known match.
+      const novosVerbos: VerbAnalysis[] = data.verbos.map((v: any) => {
+        const lower = String(v.infinitivo || v.verbo || '').toLowerCase().trim()
+        const verbInfo = TODOS_VERBOS.find((d) => d.infinitivo === lower)
 
         return {
           verbo: lower,
           infinitivo: lower,
-          tipo,
-          forca
+          tipo: verbInfo?.tipo ?? v.tipo ?? 'dinamico',
+          forca: verbInfo?.forca ?? v.forca ?? 'forte',
         } as VerbAnalysis
       })
 

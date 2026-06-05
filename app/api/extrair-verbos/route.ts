@@ -1,59 +1,73 @@
-import { generateText } from 'ai'
+import { generateObject } from 'ai'
+import { z } from 'zod'
+
+const verbSchema = z.object({
+  verbos: z.array(
+    z.object({
+      infinitivo: z.string().describe('O verbo no infinitivo, em minúsculas'),
+      tipo: z
+        .enum(['deontico', 'epistemico', 'dinamico'])
+        .describe(
+          'deontico = obrigação/permissão/dever; epistemico = conhecimento/crença/avaliação; dinamico = capacidade/ação concreta'
+        ),
+      forca: z
+        .enum(['forte', 'fraco'])
+        .describe('forte = modalidade impositiva/categórica; fraco = modalidade facultativa/tentativa'),
+    })
+  ),
+})
 
 export async function POST(req: Request) {
   try {
     const { descricao } = await req.json()
 
-    if (!descricao || typeof descricao !== 'string') {
+    if (!descricao || typeof descricao !== 'string' || descricao.trim().length < 10) {
       return Response.json(
-        { error: 'Descrição é obrigatória', verbos: [] },
+        { error: 'Descrição é obrigatória e deve ter ao menos 10 caracteres', verbos: [] },
         { status: 400 }
       )
     }
 
-    const result = await generateText({
+    const { object } = await generateObject({
       model: 'openai/gpt-5-mini',
-      system: `Você é um especialista em análise linguística e em avaliação de serviços públicos. 
-Sua tarefa é extrair verbos da descrição de um serviço comunitário em português.
+      schema: verbSchema,
+      system: `Você é um especialista em análise linguística modal e em avaliação de serviços comunitários da GPBRV.
 
-Retorne APENAS verbos no infinitivo (ex: "fazer", "oferecer", "auxiliar", "coordenar").
-Se um verbo aparece em várias conjugações, retorne apenas uma vez no infinitivo.
-Foque em verbos que indicam ações concretas relacionadas ao serviço descrito.
+Sua tarefa é analisar a descrição de um serviço e mapear TODAS as AÇÕES e VERBOS relevantes, classificando cada um segundo a teoria da modalidade:
 
-IMPORTANTE: Responda APENAS com um array JSON de strings, sem nenhum texto adicional.
-Exemplo: ["oferecer", "capacitar", "gerar"]`,
-      prompt: `Extraia os verbos da seguinte descrição de serviço e retorne APENAS um array JSON:
+1. DEÔNTICO (obrigação, permissão, dever): ações que impõem, obrigam, autorizam ou permitem.
+   - Forte: dever, obrigar, exigir, impor, determinar, ordenar, garantir, assegurar.
+   - Fraco: poder, permitir, autorizar, facultar, deixar, consentir.
 
-"${descricao}"`
+2. EPISTÊMICO (conhecimento, crença, avaliação): ações ligadas a saber, compreender, avaliar, ensinar conhecimento.
+   - Forte: saber, conhecer, compreender, ensinar, capacitar, formar, demonstrar.
+   - Fraco: acreditar, supor, imaginar, estimar, introduzir, apresentar, sensibilizar.
+
+3. DINÂMICO (capacidade, ação concreta): ações de realização, produção, execução prática.
+   - Forte: realizar, executar, implementar, construir, criar, produzir, oferecer, desenvolver.
+   - Fraco: tentar, buscar, procurar, apoiar, auxiliar, participar, colaborar.
+
+REGRAS IMPORTANTES:
+- Extraia verbos EXPLÍCITOS (já presentes no texto) E IMPLÍCITOS (a ação descrita, mesmo que escrita como substantivo). Ex.: "10 sessões de capacitação" → "capacitar"; "introdução a IA" → "introduzir"; "conteúdo sobre ferramentas digitais" → "ensinar".
+- Sempre converta para o infinitivo, em minúsculas.
+- Não repita verbos.
+- Mapeie o máximo de ações relevantes possível (idealmente 4 a 12 verbos), pois a análise depende de uma amostra rica.
+- Classifique o tipo e a força conforme o SENTIDO da ação no contexto do serviço.`,
+      prompt: `Analise a seguinte descrição de serviço comunitário e mapeie os verbos/ações relevantes com sua classificação modal:
+
+"${descricao}"`,
     })
 
-    // Parse the response - it should be a JSON array
-    const text = result.text.trim()
-    let verbos: string[] = []
-    
-    try {
-      // Try to parse directly
-      const parsed = JSON.parse(text)
-      if (Array.isArray(parsed)) {
-        verbos = parsed.filter((v): v is string => typeof v === 'string')
-      } else if (parsed.verbos && Array.isArray(parsed.verbos)) {
-        verbos = parsed.verbos.filter((v: unknown): v is string => typeof v === 'string')
-      }
-    } catch {
-      // If JSON parsing fails, try to extract from text
-      const match = text.match(/\[[\s\S]*?\]/)
-      if (match) {
-        try {
-          verbos = JSON.parse(match[0])
-        } catch {
-          verbos = []
-        }
-      }
-    }
+    const verbos = (object.verbos || []).map((v) => ({
+      verbo: v.infinitivo.toLowerCase().trim(),
+      infinitivo: v.infinitivo.toLowerCase().trim(),
+      tipo: v.tipo,
+      forca: v.forca,
+    }))
 
-    return Response.json({ verbos, confianca: verbos.length > 0 ? 85 : 0 })
+    return Response.json({ verbos, confianca: verbos.length > 0 ? 90 : 0 })
   } catch (error) {
-    console.error('Erro na extração de verbos:', error)
+    console.error('[v0] Erro na extração de verbos:', error)
     return Response.json(
       { error: 'Erro ao processar extração', verbos: [] },
       { status: 500 }
