@@ -84,6 +84,7 @@ export default function HomePage() {
         {/* Toggle */}
         <div className="flex mb-6 bg-[#f0f3fa] rounded-2xl p-1 shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff]">
           <button
+            type="button"
             onClick={() => { setIsLogin(true); setError("") }}
             className={`flex-1 py-2 rounded-xl font-medium transition-all ${
               isLogin 
@@ -94,6 +95,7 @@ export default function HomePage() {
             Entrar
           </button>
           <button
+            type="button"
             onClick={() => { setIsLogin(false); setError("") }}
             className={`flex-1 py-2 rounded-xl font-medium transition-all ${
               !isLogin 
