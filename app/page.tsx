@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import { useApp } from "@/lib/context"
@@ -23,10 +23,11 @@ export default function HomePage() {
   const [organizacao, setOrganizacao] = useState("")
 
   // Redirect if already logged in
-  if (auth.user && !auth.isLoading) {
-    router.push("/dashboard")
-    return null
-  }
+  useEffect(() => {
+    if (auth.user) {
+      router.push("/dashboard")
+    }
+  }, [auth.user, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -59,14 +60,6 @@ export default function HomePage() {
     }
     
     setIsLoading(false)
-  }
-
-  if (auth.isLoading) {
-    return (
-      <div className="min-h-screen bg-[#f0f3fa] flex items-center justify-center">
-        <div className="animate-pulse text-[#2d5a27] text-xl">Carregando...</div>
-      </div>
-    )
   }
 
   return (

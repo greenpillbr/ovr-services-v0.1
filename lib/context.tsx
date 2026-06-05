@@ -6,7 +6,6 @@ import { calcularScores, identificarCategoriaPrincipal, gerarAlertaGovernanca } 
 
 interface AuthState {
   user: User | null
-  isLoading: boolean
 }
 
 interface EvaluatorState {
@@ -51,7 +50,7 @@ const STORAGE_KEY = 'gpbrv-users'
 const SESSION_KEY = 'gpbrv-session'
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [auth, setAuth] = useState<AuthState>({ user: null, isLoading: true })
+  const [auth, setAuth] = useState<AuthState>({ user: null })
   const [evaluator, setEvaluator] = useState<EvaluatorState>({
     currentStep: 1,
     proposal: null,
@@ -63,16 +62,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Check for existing session on mount
   useEffect(() => {
-    const session = localStorage.getItem(SESSION_KEY)
-    if (session) {
-      try {
-        const user = JSON.parse(session) as User
-        setAuth({ user, isLoading: false })
-      } catch {
-        setAuth({ user: null, isLoading: false })
+    if (typeof window !== 'undefined') {
+      const session = localStorage.getItem(SESSION_KEY)
+      if (session) {
+        try {
+          const user = JSON.parse(session) as User
+          setAuth({ user })
+        } catch {
+          setAuth({ user: null })
+        }
       }
-    } else {
-      setAuth({ user: null, isLoading: false })
     }
   }, [])
 
@@ -85,7 +84,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const found = users.find(u => u.user.email === email && u.passwordHash === hash)
     
     if (found) {
-      setAuth({ user: found.user, isLoading: false })
+      setAuth({ user: found.user })
       localStorage.setItem(SESSION_KEY, JSON.stringify(found.user))
       return true
     }
@@ -113,13 +112,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     users.push({ user: newUser, passwordHash })
     localStorage.setItem(STORAGE_KEY, JSON.stringify(users))
     localStorage.setItem(SESSION_KEY, JSON.stringify(newUser))
-    setAuth({ user: newUser, isLoading: false })
+    setAuth({ user: newUser })
     return true
   }
 
   const logout = () => {
     localStorage.removeItem(SESSION_KEY)
-    setAuth({ user: null, isLoading: false })
+    setAuth({ user: null })
     resetEvaluator()
   }
 
