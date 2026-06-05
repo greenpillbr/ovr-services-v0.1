@@ -1,5 +1,6 @@
 "use client"
 
+import { useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
@@ -18,19 +19,12 @@ export default function AvaliadorPage() {
   const router = useRouter()
   const { auth, evaluator, prevStep, resetEvaluator } = useApp()
 
-  // Redirect if not logged in
-  if (!auth.user && !auth.isLoading) {
-    router.push("/")
-    return null
-  }
-
-  if (auth.isLoading) {
-    return (
-      <div className="min-h-screen bg-[#f0f3fa] flex items-center justify-center">
-        <div className="animate-pulse text-[#2d5a27] text-xl">Carregando...</div>
-      </div>
-    )
-  }
+  // Redirect if not logged in (using useEffect)
+  useEffect(() => {
+    if (!auth.user) {
+      router.push("/")
+    }
+  }, [auth.user, router])
 
   const handleVoltar = () => {
     if (evaluator.currentStep === 1) {

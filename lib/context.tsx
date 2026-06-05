@@ -123,7 +123,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const setProposal = (proposal: Partial<ServiceProposal>) => {
-    setEvaluator(prev => ({ ...prev, proposal }))
+    setEvaluator(prev => ({ ...prev, proposal: { ...prev.proposal, ...proposal } as ServiceProposal }))
   }
 
   const setVerbos = (verbos: VerbAnalysis[]) => {

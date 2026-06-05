@@ -14,7 +14,7 @@ import {
   VERBOS_DINAMICOS_FORTES,
   VERBOS_DINAMICOS_FRACOS
 } from "@/lib/types"
-import { Plus, X, AlertCircle } from "lucide-react"
+import { Plus, X, AlertCircle, Loader } from "lucide-react"
 
 // Combine all verb lists for lookup
 const TODOS_VERBOS = [
@@ -26,33 +26,6 @@ const TODOS_VERBOS = [
   ...VERBOS_DINAMICOS_FRACOS.map(v => ({ infinitivo: v, tipo: 'dinamico' as const, forca: 'fraco' as const })),
 ]
 
-function extrairVerbos(texto: string): VerbAnalysis[] {
-  const palavras = texto.toLowerCase().split(/\s+/)
-  const verbosEncontrados: VerbAnalysis[] = []
-  
-  palavras.forEach(palavra => {
-    // Remove punctuation
-    const limpa = palavra.replace(/[.,;:!?()]/g, '')
-    
-    TODOS_VERBOS.forEach(verbo => {
-      // Check if word starts with the verb stem
-      if (limpa.startsWith(verbo.infinitivo.slice(0, -2)) || limpa === verbo.infinitivo) {
-        // Avoid duplicates
-        if (!verbosEncontrados.some(v => v.infinitivo === verbo.infinitivo)) {
-          verbosEncontrados.push({
-            verbo: limpa,
-            infinitivo: verbo.infinitivo,
-            tipo: verbo.tipo,
-            forca: verbo.forca
-          })
-        }
-      }
-    })
-  })
-  
-  return verbosEncontrados
-}
-
 export function Step2Verbos() {
   const { evaluator, setVerbos, nextStep } = useApp()
   const [verbosIdentificados, setVerbosIdentificados] = useState<VerbAnalysis[]>(evaluator.verbos)
@@ -60,14 +33,69 @@ export function Step2Verbos() {
   const [novoTipo, setNovoTipo] = useState<'deontico' | 'epistemico' | 'dinamico'>('dinamico')
   const [novaForca, setNovaForca] = useState<'forte' | 'fraco'>('forte')
   const [showAddForm, setShowAddForm] = useState(false)
+  const [isLoadingVerbos, setIsLoadingVerbos] = useState(false)
+  const [error, setError] = useState("")
+  const [tentativaExtracao, setTentativaExtracao] = useState(false)
 
   // Auto-extract verbs from description on mount
   useEffect(() => {
-    if (evaluator.proposal?.descricao && verbosIdentificados.length === 0) {
-      const extracted = extrairVerbos(evaluator.proposal.descricao)
-      setVerbosIdentificados(extracted)
+    if (evaluator.proposal?.descricao && verbosIdentificados.length === 0 && !tentativaExtracao) {
+      handleExtrairVerbos()
+      setTentativaExtracao(true)
     }
-  }, [evaluator.proposal?.descricao, verbosIdentificados.length])
+  }, [evaluator.proposal?.descricao])
+
+  const handleExtrairVerbos = async () => {
+    if (!evaluator.proposal?.descricao || evaluator.proposal.descricao.trim().length < 10) {
+      alert('Por favor, descreva melhor o serviço para extrair verbos')
+      return
+    }
+
+    setIsLoadingVerbos(true)
+    setError('')
+
+    try {
+      const response = await fetch('/api/extrair-verbos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ descricao: evaluator.proposal.descricao })
+      })
+
+      if (!response.ok) {
+        throw new Error('Erro ao extrair verbos')
+      }
+
+      const data = await response.json()
+      
+      // Map extracted verbs to VerbAnalysis with type detection
+      const novosVerbos = (data.verbos || []).map((verbo: string) => {
+        const lower = verbo.toLowerCase().trim()
+        let tipo: 'deontico' | 'epistemico' | 'dinamico' = 'dinamico'
+        let forca: 'forte' | 'fraco' = 'forte'
+        
+        // Try to find verb in our lists for classification
+        const verbInfo = TODOS_VERBOS.find(v => v.infinitivo === lower)
+        if (verbInfo) {
+          tipo = verbInfo.tipo
+          forca = verbInfo.forca
+        }
+
+        return {
+          verbo: lower,
+          infinitivo: lower,
+          tipo,
+          forca
+        } as VerbAnalysis
+      })
+
+      setVerbosIdentificados(novosVerbos)
+    } catch (err) {
+      setError('Falha ao extrair verbos com IA. Tente adicionar manualmente ou recarregue.')
+      console.error('Erro na extração:', err)
+    } finally {
+      setIsLoadingVerbos(false)
+    }
+  }
 
   const handleAddVerbo = () => {
     if (!novoVerbo.trim()) return
@@ -117,7 +145,7 @@ export function Step2Verbos() {
         Passo 2: Identificação de Verbos Modais
       </h2>
       <p className="text-gray-500 mb-4">
-        Verbos modais foram identificados automaticamente na sua descrição. Você pode adicionar ou remover verbos.
+        Verbos modais serão extraídos usando IA da sua descrição. Você pode adicionar ou remover verbos.
       </p>
 
       {/* Description Preview */}
@@ -126,16 +154,43 @@ export function Step2Verbos() {
         <p className="text-sm text-gray-600">{evaluator.proposal?.descricao}</p>
       </div>
 
+      {/* Error Message */}
+      {error && (
+        <div className="flex items-center gap-2 text-red-600 bg-red-50 p-4 rounded-xl mb-6 border border-red-200">
+          <AlertCircle className="w-5 h-5" />
+          <span className="text-sm">{error}</span>
+        </div>
+      )}
+
+      {/* Loading State */}
+      {isLoadingVerbos && (
+        <div className="flex items-center gap-2 text-amber-600 bg-amber-50 p-4 rounded-xl mb-6 border border-amber-200">
+          <Loader className="w-5 h-5 animate-spin" />
+          <span className="text-sm">Extraindo verbos com IA...</span>
+        </div>
+      )}
+
       {/* Identified Verbs */}
       <div className="mb-6">
-        <h3 className="font-medium text-gray-700 mb-3">
-          Verbos Identificados ({verbosIdentificados.length})
-        </h3>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="font-medium text-gray-700">
+            Verbos Identificados ({verbosIdentificados.length})
+          </h3>
+          {verbosIdentificados.length > 0 && (
+            <button
+              onClick={handleExtrairVerbos}
+              disabled={isLoadingVerbos}
+              className="text-xs text-[#2d5a27] hover:underline disabled:opacity-50"
+            >
+              Re-extrair
+            </button>
+          )}
+        </div>
         
         {verbosIdentificados.length === 0 ? (
           <div className="flex items-center gap-2 text-amber-600 bg-amber-50 p-4 rounded-xl">
             <AlertCircle className="w-5 h-5" />
-            <span className="text-sm">Nenhum verbo modal identificado. Adicione manualmente.</span>
+            <span className="text-sm">Nenhum verbo identificado. Adicione manualmente ou tente re-extrair.</span>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -169,7 +224,7 @@ export function Step2Verbos() {
           animate={{ opacity: 1, height: 'auto' }}
           className="bg-gray-50 rounded-xl p-4 mb-6 border border-gray-200"
         >
-          <h4 className="font-medium text-gray-700 mb-3">Adicionar Verbo</h4>
+          <h4 className="font-medium text-gray-700 mb-3">Adicionar Verbo Manualmente</h4>
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="block text-sm text-gray-600 mb-1">Verbo</label>
