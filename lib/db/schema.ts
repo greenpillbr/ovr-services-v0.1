@@ -62,7 +62,9 @@ export const verification = pgTable("verification", {
 
 export const avaliacao = pgTable("avaliacao", {
   id: text("id").primaryKey(),
-  userId: text("userId").notNull(),
+  userId: text("userId")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
   nomeServico: text("nomeServico").notNull(),
   descricao: text("descricao").notNull(),
   categoriaPrincipal: text("categoriaPrincipal").notNull(),

@@ -46,39 +46,40 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   const calcularAssinatura = () => {
-    const { verbos } = evaluator
-    const assinatura: ModalSignature = {
-      deontico: { forte: 0, fraco: 0 },
-      epistemico: { forte: 0, fraco: 0 },
-      dinamico: { forte: 0, fraco: 0 }
-    }
-    
-    verbos.forEach(v => {
-      assinatura[v.tipo][v.forca === 'forte' ? 'forte' : 'fraco']++
+    setEvaluator(prev => {
+      const assinatura: ModalSignature = {
+        deontico: { forte: 0, fraco: 0 },
+        epistemico: { forte: 0, fraco: 0 },
+        dinamico: { forte: 0, fraco: 0 },
+      }
+      prev.verbos.forEach(v => {
+        assinatura[v.tipo][v.forca === 'forte' ? 'forte' : 'fraco']++
+      })
+      return { ...prev, assinaturaModal: assinatura }
     })
-    
-    setEvaluator(prev => ({ ...prev, assinaturaModal: assinatura }))
   }
 
   const calcularCategoria = () => {
-    if (!evaluator.assinaturaModal) return
-    
-    const scores = calcularScores(evaluator.assinaturaModal)
-    const categoriaPrincipal = identificarCategoriaPrincipal(scores)
-    const alertaGovernanca = gerarAlertaGovernanca(scores)
-    
-    const result: EvaluationResult = {
-      id: crypto.randomUUID(),
-      proposalId: evaluator.proposal?.id || crypto.randomUUID(),
-      verbos: evaluator.verbos,
-      assinaturaModal: evaluator.assinaturaModal,
-      scores,
-      categoriaPrincipal,
-      alertaGovernanca,
-      createdAt: new Date().toISOString()
-    }
-    
-    setEvaluator(prev => ({ ...prev, scores, result }))
+    setEvaluator(prev => {
+      if (!prev.assinaturaModal) return prev
+
+      const scores = calcularScores(prev.assinaturaModal)
+      const categoriaPrincipal = identificarCategoriaPrincipal(scores)
+      const alertaGovernanca = gerarAlertaGovernanca(scores)
+
+      const result: EvaluationResult = {
+        id: crypto.randomUUID(),
+        proposalId: prev.proposal?.id || crypto.randomUUID(),
+        verbos: prev.verbos,
+        assinaturaModal: prev.assinaturaModal,
+        scores,
+        categoriaPrincipal,
+        alertaGovernanca,
+        createdAt: new Date().toISOString(),
+      }
+
+      return { ...prev, scores, result }
+    })
   }
 
   const nextStep = () => {
