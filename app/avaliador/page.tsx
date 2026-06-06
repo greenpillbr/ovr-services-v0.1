@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { authClient } from "@/lib/auth-client"
 import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
@@ -17,13 +18,14 @@ import { Step5Resumo } from "./steps/step5-resumo"
 
 export default function AvaliadorPage() {
   const router = useRouter()
-  const { auth, evaluator, prevStep, resetEvaluator } = useApp()
+  const { data: session, isPending } = authClient.useSession()
+  const { evaluator, prevStep, resetEvaluator } = useApp()
 
   useEffect(() => {
-    if (auth.isReady && !auth.user) {
+    if (!isPending && !session?.user) {
       router.push("/")
     }
-  }, [auth.isReady, auth.user, router])
+  }, [isPending, session, router])
 
   const handleVoltar = () => {
     if (evaluator.currentStep === 1) {

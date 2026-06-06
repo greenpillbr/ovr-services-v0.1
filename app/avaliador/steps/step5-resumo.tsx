@@ -1,8 +1,10 @@
 "use client"
 
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import { useApp } from "@/lib/context"
+import { salvarAvaliacao } from "@/app/actions/avaliacoes"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
 import { CheckCircle, AlertTriangle, FileText, RefreshCw } from "lucide-react"
@@ -11,6 +13,26 @@ export function Step5Resumo() {
   const router = useRouter()
   const { evaluator, resetEvaluator } = useApp()
   const { proposal, result, verbos, assinaturaModal, scores } = evaluator
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle")
+  const savedRef = useRef(false)
+
+  useEffect(() => {
+    if (savedRef.current) return
+    if (!result || !proposal || !scores || !assinaturaModal) return
+    savedRef.current = true
+    setSaveState("saving")
+    salvarAvaliacao({
+      nomeServico: proposal.nome ?? "Sem nome",
+      descricao: proposal.descricao ?? "",
+      categoriaPrincipal: result.categoriaPrincipal,
+      scores,
+      assinaturaModal,
+      verbos,
+      alertaGovernanca: result.alertaGovernanca ?? null,
+    })
+      .then(() => setSaveState("saved"))
+      .catch(() => setSaveState("error"))
+  }, [result, proposal, scores, assinaturaModal, verbos])
 
   const handleNovaAvaliacao = () => {
     resetEvaluator()
@@ -59,6 +81,11 @@ export function Step5Resumo() {
           </h2>
           <p className="text-gray-500">
             Veja abaixo o resumo completo da análise da proposta.
+          </p>
+          <p className="text-xs mt-3">
+            {saveState === "saving" && <span className="text-gray-400">Salvando avaliação...</span>}
+            {saveState === "saved" && <span className="text-[#2d5a27]">Avaliação salva no seu histórico.</span>}
+            {saveState === "error" && <span className="text-red-500">Não foi possível salvar a avaliação.</span>}
           </p>
         </motion.div>
       </NeumorphicCard>

@@ -1,9 +1,10 @@
 "use client"
 
+import type React from "react"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
-import { useApp } from "@/lib/context"
+import { authClient } from "@/lib/auth-client"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
 import { NeumorphicInput } from "@/components/neumorphic-input"
@@ -11,7 +12,7 @@ import { Leaf } from "lucide-react"
 
 export default function HomePage() {
   const router = useRouter()
-  const { auth, login, register } = useApp()
+  const { data: session, isPending } = authClient.useSession()
   const [isLogin, setIsLogin] = useState(true)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
@@ -21,10 +22,10 @@ export default function HomePage() {
   const [organizacao, setOrganizacao] = useState("")
 
   useEffect(() => {
-    if (auth.isReady && auth.user) {
+    if (!isPending && session?.user) {
       router.push("/dashboard")
     }
-  }, [auth.isReady, auth.user, router])
+  }, [isPending, session, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,30 +34,51 @@ export default function HomePage() {
 
     try {
       if (isLogin) {
-        const success = await login(email, senha)
-        if (success) {
-          router.push("/dashboard")
-        } else {
+        const { error: signInError } = await authClient.signIn.email({
+          email,
+          password: senha,
+        })
+        if (signInError) {
           setError("Email ou senha incorretos")
+          setIsLoading(false)
+          return
         }
+        router.push("/dashboard")
+        router.refresh()
       } else {
         if (!nome || !email || !senha) {
           setError("Preencha todos os campos obrigatórios")
           setIsLoading(false)
           return
         }
-        const success = await register(nome, email, senha, organizacao)
-        if (success) {
-          router.push("/dashboard")
-        } else {
-          setError("Este email já está cadastrado")
+        if (senha.length < 8) {
+          setError("A senha deve ter pelo menos 8 caracteres")
+          setIsLoading(false)
+          return
         }
+        const { error: signUpError } = await authClient.signUp.email({
+          email,
+          password: senha,
+          name: nome,
+          // additional field configured in lib/auth.ts
+          organizacao: organizacao || undefined,
+        } as Parameters<typeof authClient.signUp.email>[0])
+        if (signUpError) {
+          setError(
+            signUpError.message?.toLowerCase().includes("exist")
+              ? "Este email já está cadastrado"
+              : "Não foi possível criar a conta. Tente novamente."
+          )
+          setIsLoading(false)
+          return
+        }
+        router.push("/dashboard")
+        router.refresh()
       }
     } catch {
       setError("Ocorreu um erro. Tente novamente.")
+      setIsLoading(false)
     }
-
-    setIsLoading(false)
   }
 
   return (
