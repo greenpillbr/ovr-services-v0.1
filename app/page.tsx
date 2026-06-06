@@ -3,6 +3,7 @@
 import type React from "react"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import dynamic from "next/dynamic"
 import { motion } from "framer-motion"
 import { authClient } from "@/lib/auth-client"
 import { NeumorphicCard } from "@/components/neumorphic-card"
@@ -10,9 +11,19 @@ import { NeumorphicButton } from "@/components/neumorphic-button"
 import { NeumorphicInput } from "@/components/neumorphic-input"
 import { Leaf } from "lucide-react"
 
+/**
+ * `better-auth`'s `useSession` calls `useRef` internally and crashes when
+ * Next.js tries to SSR it. Load this component only on the client so the
+ * hook never runs during server rendering.
+ */
+const SessionRedirect = dynamic(
+  () =>
+    import("@/components/session-redirect").then((m) => m.SessionRedirect),
+  { ssr: false }
+)
+
 export default function HomePage() {
   const router = useRouter()
-  const { data: session, isPending } = authClient.useSession()
   const [isLogin, setIsLogin] = useState(true)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
@@ -20,12 +31,6 @@ export default function HomePage() {
   const [senha, setSenha] = useState("")
   const [nome, setNome] = useState("")
   const [organizacao, setOrganizacao] = useState("")
-
-  useEffect(() => {
-    if (!isPending && session?.user) {
-      router.push("/dashboard")
-    }
-  }, [isPending, session, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -83,6 +88,7 @@ export default function HomePage() {
 
   return (
     <main className="min-h-screen bg-[#f0f3fa] flex items-center justify-center p-4">
+      <SessionRedirect />
       <NeumorphicCard className="w-full max-w-md">
         {/* Logo */}
         <motion.div
