@@ -25,6 +25,7 @@ export interface SaveAvaliacaoInput {
 export async function salvarAvaliacao(input: SaveAvaliacaoInput) {
   const userId = await getUserId()
   const id = crypto.randomUUID()
+  const now = new Date()
   await db.insert(avaliacao).values({
     id,
     userId,
@@ -35,6 +36,8 @@ export async function salvarAvaliacao(input: SaveAvaliacaoInput) {
     assinaturaModal: input.assinaturaModal as never,
     verbos: input.verbos as never,
     alertaGovernanca: input.alertaGovernanca ?? null,
+    createdAt: now,
+    updatedAt: now,
   })
   return { id }
 }
