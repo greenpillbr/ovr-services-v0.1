@@ -37,6 +37,12 @@ export const auth = betterAuth({
   baseURL: getBaseURL(),
   trustedOrigins: getTrustedOrigins(),
   secret: process.env.BETTER_AUTH_SECRET,
+  logger: {
+    level: "debug",
+    log: (level, message, ...args) => {
+      console.log("[v0][better-auth]", level, message, ...args)
+    },
+  },
   emailAndPassword: {
     enabled: true,
   },
