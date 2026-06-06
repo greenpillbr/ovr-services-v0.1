@@ -75,4 +75,7 @@ export const avaliacao = pgTable("avaliacao", {
   createdAt: timestamp("createdAt")
     .$defaultFn(() => new Date())
     .notNull(),
+  updatedAt: timestamp("updatedAt")
+    .$defaultFn(() => new Date())
+    .notNull(),
 })

@@ -7,7 +7,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ["better-auth", "@better-auth/kysely-adapter", "kysely", "pg"],
+  serverExternalPackages: ["better-auth", "kysely", "pg"],
 }
 
 export default nextConfig

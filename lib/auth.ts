@@ -2,8 +2,7 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { db } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
-
-const ADMIN_EMAIL = "caue.mtomaz@gmail.com"
+import { ADMIN_EMAIL } from "@/lib/constants"
 
 function getBaseURL() {
   if (process.env.BETTER_AUTH_URL) return process.env.BETTER_AUTH_URL
@@ -80,12 +79,17 @@ export const auth = betterAuth({
       },
     },
   },
+  // In development the app runs over HTTP (no TLS), so cookies must use
+  // sameSite:"lax" without the secure flag — otherwise browsers silently
+  // drop them and every session check returns unauthenticated.
+  // On Vercel preview/production the app is always HTTPS so the default
+  // better-auth cookie attributes (sameSite:"lax", secure:true) apply.
   ...(process.env.NODE_ENV === "development"
     ? {
         advanced: {
           defaultCookieAttributes: {
-            sameSite: "none" as const,
-            secure: true,
+            sameSite: "lax" as const,
+            secure: false,
           },
         },
       }

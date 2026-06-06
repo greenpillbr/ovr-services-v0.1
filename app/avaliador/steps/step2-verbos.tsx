@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { motion } from "framer-motion"
 import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
@@ -37,15 +37,15 @@ export function Step2Verbos() {
   const [error, setError] = useState("")
   const [tentativaExtracao, setTentativaExtracao] = useState(false)
 
-  // Auto-extract verbs from description on mount
-  useEffect(() => {
-    if (evaluator.proposal?.descricao && verbosIdentificados.length === 0 && !tentativaExtracao) {
-      handleExtrairVerbos()
-      setTentativaExtracao(true)
-    }
-  }, [evaluator.proposal?.descricao])
+  /** Shape returned by the /api/extrair-verbos endpoint for each verb. */
+  interface ApiVerb {
+    verbo?: string
+    infinitivo?: string
+    tipo?: 'deontico' | 'epistemico' | 'dinamico'
+    forca?: 'forte' | 'fraco'
+  }
 
-  const handleExtrairVerbos = async () => {
+  const handleExtrairVerbos = useCallback(async () => {
     if (!evaluator.proposal?.descricao || evaluator.proposal.descricao.trim().length < 10) {
       alert('Por favor, descreva melhor o serviço para extrair verbos')
       return
@@ -65,7 +65,7 @@ export function Step2Verbos() {
         throw new Error('Erro ao extrair verbos')
       }
 
-      const data = await response.json()
+      const data = await response.json() as { verbos?: ApiVerb[] }
 
       if (!data.verbos || data.verbos.length === 0) {
         setError('A IA não identificou verbos nesta descrição. Tente detalhar melhor o serviço ou adicione verbos manualmente.')
@@ -73,10 +73,9 @@ export function Step2Verbos() {
         return
       }
 
-      // The API already returns classified verbs ({ verbo, infinitivo, tipo, forca }).
       // Use the AI classification directly, but reconcile with our dictionaries when there's a known match.
-      const novosVerbos: VerbAnalysis[] = data.verbos.map((v: any) => {
-        const lower = String(v.infinitivo || v.verbo || '').toLowerCase().trim()
+      const novosVerbos: VerbAnalysis[] = data.verbos.map((v: ApiVerb) => {
+        const lower = String(v.infinitivo ?? v.verbo ?? '').toLowerCase().trim()
         const verbInfo = TODOS_VERBOS.find((d) => d.infinitivo === lower)
 
         return {
@@ -94,7 +93,16 @@ export function Step2Verbos() {
     } finally {
       setIsLoadingVerbos(false)
     }
-  }
+  }, [evaluator.proposal?.descricao])
+
+  // Auto-extract verbs from description on mount, once.
+  useEffect(() => {
+    if (evaluator.proposal?.descricao && verbosIdentificados.length === 0 && !tentativaExtracao) {
+      setTentativaExtracao(true)
+      handleExtrairVerbos()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handleExtrairVerbos])
 
   const handleAddVerbo = () => {
     if (!novoVerbo.trim()) return

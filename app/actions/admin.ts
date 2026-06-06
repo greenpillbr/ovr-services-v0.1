@@ -6,8 +6,7 @@ import { user as userTable, avaliacao } from "@/lib/db/schema"
 import { desc, eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
-
-const ADMIN_EMAIL = "caue.mtomaz@gmail.com"
+import { ADMIN_EMAIL } from "@/lib/constants"
 
 async function requireAdminUser() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -100,8 +99,8 @@ export async function removerUsuario(userId: string) {
   if (target.id === current.id) {
     throw new Error("Você não pode remover a si mesmo")
   }
-  // Remove avaliacoes do usuário, depois o usuário (sessions/accounts caem via cascade)
-  await db.delete(avaliacao).where(eq(avaliacao.userId, userId))
+  // avaliacao rows are removed automatically by the FK ON DELETE CASCADE.
+  // session and account rows also cascade from better-auth's own schema.
   await db.delete(userTable).where(eq(userTable.id, userId))
   revalidatePath("/admin")
 }
