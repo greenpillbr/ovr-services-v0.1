@@ -16,6 +16,8 @@ export const celo = defineChain({
   },
 })
 
+export const CELO_CHAIN_ID = 42220
+
 // ERC-20 token addresses on CELO
 export const TOKENS = {
   GPBR: {

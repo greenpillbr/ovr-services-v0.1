@@ -1,40 +1,91 @@
 "use client"
 
-import { useConnect, useAccount } from "wagmi"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
-import { injected, coinbaseWallet } from "wagmi/connectors"
-import { Wallet, ChevronDown } from "lucide-react"
-import { NeumorphicButton } from "@/components/neumorphic-button"
+import { useConnect, useAccount, useDisconnect, useSignMessage } from "wagmi"
+import { createSiweMessage } from "viem/siwe"
+import { Wallet, ChevronDown, Loader2 } from "lucide-react"
+import { authClient } from "@/lib/auth-client"
+import { CELO_CHAIN_ID } from "@/lib/web3"
 
 export function WalletLoginButton() {
   const router = useRouter()
-  const { connect, connectors, isPending, error } = useConnect()
+  const { connectors, connectAsync } = useConnect()
   const { isConnected, address } = useAccount()
+  const { disconnectAsync } = useDisconnect()
+  const { signMessageAsync } = useSignMessage()
+
   const [showOptions, setShowOptions] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [connectError, setConnectError] = useState<string | null>(null)
 
-  // Redirect to dashboard once connected
-  useEffect(() => {
-    if (isConnected && address) {
-      router.push("/dashboard")
+  // Full Sign-In With Ethereum flow: nonce -> message -> sign -> verify -> session.
+  async function runSiwe(walletAddress: `0x${string}`) {
+    const nonceRes = await authClient.siwe.nonce({
+      walletAddress,
+      chainId: CELO_CHAIN_ID,
+    })
+    if (nonceRes.error || !nonceRes.data?.nonce) {
+      throw new Error(nonceRes.error?.message ?? "Falha ao obter nonce")
     }
-  }, [isConnected, address, router])
 
-  useEffect(() => {
-    if (error) {
-      setConnectError(error.message.slice(0, 80))
-      const t = setTimeout(() => setConnectError(null), 4000)
-      return () => clearTimeout(t)
+    const message = createSiweMessage({
+      address: walletAddress,
+      chainId: CELO_CHAIN_ID,
+      domain: window.location.host,
+      uri: window.location.origin,
+      nonce: nonceRes.data.nonce,
+      statement: "Entrar no OVR Services com sua carteira.",
+      version: "1",
+    })
+
+    const signature = await signMessageAsync({ message })
+
+    const verifyRes = await authClient.siwe.verify({
+      message,
+      signature,
+      walletAddress,
+      chainId: CELO_CHAIN_ID,
+    })
+    if (verifyRes.error) {
+      throw new Error(verifyRes.error.message ?? "Falha na verificação")
     }
-  }, [error])
 
-  const handleConnect = (connectorId: string) => {
+    router.push("/dashboard")
+    router.refresh()
+  }
+
+  async function handleConnect(connectorId: string) {
     setConnectError(null)
     setShowOptions(false)
-    const connector = connectors.find((c) => c.id === connectorId)
-    if (connector) {
-      connect({ connector })
+    setLoading(true)
+    try {
+      let walletAddress = address as `0x${string}` | undefined
+
+      if (!isConnected || !walletAddress) {
+        const connector = connectors.find((c) => c.id === connectorId)
+        if (!connector) throw new Error("Conector não encontrado")
+        const result = await connectAsync({ connector })
+        walletAddress = result.accounts[0]
+      }
+
+      if (!walletAddress) throw new Error("Nenhuma conta retornada pela carteira")
+
+      await runSiwe(walletAddress)
+    } catch (err) {
+      console.log("[v0] Wallet SIWE error:", err)
+      const msg = err instanceof Error ? err.message : "Erro ao conectar carteira"
+      setConnectError(
+        /reject|denied|user/i.test(msg)
+          ? "Assinatura cancelada na carteira."
+          : msg.slice(0, 90)
+      )
+      // Reset wagmi connection so a stale state doesn't block a retry.
+      try {
+        await disconnectAsync()
+      } catch {}
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -58,7 +109,7 @@ export function WalletLoginButton() {
         <button
           type="button"
           onClick={() => setShowOptions((v) => !v)}
-          disabled={isPending}
+          disabled={loading}
           className="
             w-full flex items-center justify-center gap-2.5 px-5 py-3.5
             rounded-2xl text-sm font-semibold text-[#5b7fa6]
@@ -69,13 +120,15 @@ export function WalletLoginButton() {
             transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed
           "
         >
-          <Wallet className="w-4 h-4" />
-          {isPending ? "Conectando..." : "Entrar com Carteira Web3"}
-          <ChevronDown className={`w-4 h-4 transition-transform ${showOptions ? "rotate-180" : ""}`} />
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wallet className="w-4 h-4" />}
+          {loading ? "Autenticando..." : "Entrar com Carteira Web3"}
+          {!loading && (
+            <ChevronDown className={`w-4 h-4 transition-transform ${showOptions ? "rotate-180" : ""}`} />
+          )}
         </button>
 
         {/* Wallet options dropdown */}
-        {showOptions && (
+        {showOptions && !loading && (
           <div className="
             absolute top-full left-0 right-0 mt-2 z-50
             bg-[#f0f3fa] rounded-2xl overflow-hidden
@@ -102,11 +155,11 @@ export function WalletLoginButton() {
       </div>
 
       {connectError && (
-        <p className="mt-2 text-xs text-red-500 text-center">{connectError}</p>
+        <p className="mt-2 text-xs text-red-500 text-center" role="alert">{connectError}</p>
       )}
 
       <p className="mt-2 text-xs text-[#8a98b8] text-center">
-        Rede CELO · Endereço usado como identidade
+        Rede CELO · Assinatura confirma sua identidade
       </p>
     </div>
   )
