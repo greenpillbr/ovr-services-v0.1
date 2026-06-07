@@ -61,7 +61,6 @@ const WC_PROJECT_ID = process.env.NEXT_PUBLIC_WC_PROJECT_ID ?? "9be0393e7dc5e15a
 export const wagmiConfig = createConfig({
   chains: [celo],
   connectors: [
-    injected({ target: "metaMask" }),
     injected(),
     coinbaseWallet({ appName: "OVR Services" }),
     walletConnect({ projectId: WC_PROJECT_ID }),
