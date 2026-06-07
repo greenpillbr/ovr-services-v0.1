@@ -95,6 +95,10 @@ export const avaliacao = pgTable("avaliacao", {
   assinaturaModal: jsonb("assinaturaModal"),
   verbos: jsonb("verbos"),
   alertaGovernanca: text("alertaGovernanca"),
+  // Semantic analysis (backend only, invisible to users)
+  analiseSemantica: jsonb("analiseSemantica"),
+  ambiguidadeNivel: text("ambiguidadeNivel"), // 'low' | 'medium' | 'high'
+  requiresHumanReview: boolean("requiresHumanReview").default(false),
   createdAt: timestamp("createdAt")
     .$defaultFn(() => new Date())
     .notNull(),
