@@ -22,6 +22,12 @@ const SessionRedirect = dynamic(
   { ssr: false }
 )
 
+const WalletLoginButton = dynamic(
+  () =>
+    import("@/components/wallet-login-button").then((m) => m.WalletLoginButton),
+  { ssr: false }
+)
+
 export default function HomePage() {
   const router = useRouter()
   const [isLogin, setIsLogin] = useState(true)
@@ -188,6 +194,8 @@ export default function HomePage() {
             {isLoading ? "Aguarde..." : isLogin ? "Entrar" : "Criar Conta"}
           </NeumorphicButton>
         </form>
+
+        <WalletLoginButton />
 
         <p className="text-center text-xs text-gray-400 mt-6">
           Sistema de avaliação de propostas de serviços comunitários

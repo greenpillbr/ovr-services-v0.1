@@ -8,6 +8,12 @@ import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
 import { Leaf, ClipboardList, User, LogOut, Shield } from "lucide-react"
+import dynamic from "next/dynamic"
+
+const TokenBalanceWidget = dynamic(
+  () => import("@/components/token-balance-widget").then((m) => m.TokenBalanceWidget),
+  { ssr: false }
+)
 
 export function DashboardContent() {
   const router = useRouter()
@@ -123,6 +129,11 @@ export function DashboardContent() {
             </NeumorphicButton>
           </div>
         </NeumorphicCard>
+
+        {/* Token Balance Widget — only renders when a Web3 wallet is connected */}
+        <div className="mt-6">
+          <TokenBalanceWidget />
+        </div>
 
         {/* Info Cards */}
         <div className="grid md:grid-cols-2 gap-6 mt-6">
