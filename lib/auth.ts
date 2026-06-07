@@ -1,8 +1,18 @@
 import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { siwe } from "better-auth/plugins"
+import { generateSiweNonce } from "viem/siwe"
+import { createPublicClient, http } from "viem"
+import { celo } from "viem/chains"
 import { db } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 import { ADMIN_EMAIL } from "@/lib/constants"
+
+// Read-only client used to verify SIWE signatures against CELO.
+const celoPublicClient = createPublicClient({
+  chain: celo,
+  transport: http("https://forno.celo.org"),
+})
 
 function getBaseURL() {
   if (process.env.BETTER_AUTH_URL) return process.env.BETTER_AUTH_URL
@@ -23,6 +33,16 @@ function getTrustedOrigins() {
   return Array.from(origins)
 }
 
+// SIWE messages embed the domain (host without protocol). It must match the
+// host the browser signs from, so derive it from the resolved base URL.
+function getDomain() {
+  try {
+    return new URL(getBaseURL()).host
+  } catch {
+    return "localhost:3000"
+  }
+}
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: "pg",
@@ -31,6 +51,7 @@ export const auth = betterAuth({
       session: schema.session,
       account: schema.account,
       verification: schema.verification,
+      walletAddress: schema.walletAddress,
     },
   }),
   baseURL: getBaseURL(),
@@ -79,6 +100,26 @@ export const auth = betterAuth({
       },
     },
   },
+  plugins: [
+    siwe({
+      domain: getDomain(),
+      // Allow wallet-only sign-in without requiring an email.
+      anonymous: true,
+      getNonce: async () => generateSiweNonce(),
+      verifyMessage: async ({ message, signature, address }) => {
+        try {
+          return await celoPublicClient.verifySiweMessage({
+            message,
+            signature: signature as `0x${string}`,
+            address: address as `0x${string}`,
+          })
+        } catch (err) {
+          console.log("[v0] SIWE verifyMessage failed:", err)
+          return false
+        }
+      },
+    }),
+  ],
   // In development the app runs over HTTP (no TLS), so cookies must use
   // sameSite:"lax" without the secure flag — otherwise browsers silently
   // drop them and every session check returns unauthenticated.
