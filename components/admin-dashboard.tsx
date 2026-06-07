@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState, useTransition, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import { motion } from "framer-motion"
+import { motion, AnimatePresence } from "framer-motion"
 import { authClient } from "@/lib/auth-client"
 import {
   definirRole,
@@ -22,7 +22,17 @@ import {
   Users,
   ClipboardList,
   X,
+  Search,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle,
+  BookOpen,
+  BarChart2,
+  LogOut,
+  ArrowUpDown,
 } from "lucide-react"
+
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Usuario {
   id: string
@@ -35,30 +45,613 @@ interface Usuario {
   createdAt: Date | string
 }
 
+interface VerbRow {
+  verbo: string
+  infinitivo?: string
+  tipo: "deontico" | "epistemico" | "dinamico"
+  forca: "forte" | "fraco"
+}
+
 interface AvaliacaoRow {
   id: string
+  userId: string | null
   nomeServico: string
+  descricao?: string | null
   categoriaPrincipal: string
   alertaGovernanca: string | null
+  scores?: Record<string, number> | null
+  assinaturaModal?: Record<string, { forte: number; fraco: number }> | null
+  verbos?: VerbRow[] | null
   createdAt: Date | string
+  // present in global list
+  userName?: string | null
+  userEmail?: string | null
 }
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const CATEGORIA_COLOR: Record<string, string> = {
+  "Provisão": "bg-emerald-600 text-white",
+  "Suporte": "bg-sky-600 text-white",
+  "Cultura": "bg-violet-600 text-white",
+  "Regulação": "bg-amber-600 text-white",
+}
+
+const TIPO_COLOR: Record<string, string> = {
+  deontico: "bg-amber-100 text-amber-800",
+  epistemico: "bg-sky-100 text-sky-800",
+  dinamico: "bg-emerald-100 text-emerald-800",
+}
+
+const TIPO_LABEL: Record<string, string> = {
+  deontico: "Deôntico",
+  epistemico: "Epistêmico",
+  dinamico: "Dinâmico",
+}
+
+const SCORE_KEYS = ["provisao", "suporte", "cultura", "regulacao"] as const
+const SCORE_LABEL: Record<string, string> = {
+  provisao: "Provisão",
+  suporte: "Suporte",
+  cultura: "Cultura",
+  regulacao: "Regulação",
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function fmtData(d: Date | string) {
+  return new Date(d).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  })
+}
+
+// ─── Sub-components ───────────────────────────────────────────────────────────
+
+/** Expandable row shared between the user-modal and global Avaliações tab */
+function AvaliacaoItem({
+  a,
+  expanded,
+  onToggle,
+  showUser = false,
+}: {
+  a: AvaliacaoRow
+  expanded: boolean
+  onToggle: () => void
+  showUser?: boolean
+}) {
+  const catColor = CATEGORIA_COLOR[a.categoriaPrincipal] ?? "bg-gray-500 text-white"
+  const verbos = Array.isArray(a.verbos) ? (a.verbos as VerbRow[]) : []
+  const scores = a.scores as Record<string, number> | null | undefined
+  const maxScore = scores ? Math.max(...Object.values(scores)) : 0
+
+  return (
+    <div className="rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] overflow-hidden">
+      <button
+        onClick={onToggle}
+        className="w-full text-left px-4 py-3 flex items-start justify-between gap-3"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-medium text-gray-800 text-sm truncate">{a.nomeServico}</span>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${catColor}`}>
+              {a.categoriaPrincipal}
+            </span>
+            {a.alertaGovernanca && (
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            )}
+          </div>
+          <p className="text-xs text-gray-400 mt-0.5">
+            {fmtData(a.createdAt)}
+            {showUser && a.userName ? ` · ${a.userName}` : ""}
+          </p>
+        </div>
+        <div className="shrink-0 text-gray-400 mt-1">
+          {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="overflow-hidden"
+          >
+            <div className="px-4 pb-4 space-y-4 border-t border-gray-200/60 pt-3">
+
+              {/* Governance alert */}
+              {a.alertaGovernanca && (
+                <div className="flex gap-2 text-xs text-amber-700 bg-amber-50 rounded-xl px-3 py-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  {a.alertaGovernanca}
+                </div>
+              )}
+
+              {/* Category scores */}
+              {scores && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Scores</p>
+                  <div className="space-y-2">
+                    {SCORE_KEYS.map((k) => {
+                      const val = scores[k] ?? 0
+                      const pct = maxScore > 0 ? (val / maxScore) * 100 : 0
+                      const isMax = val === maxScore && maxScore > 0
+                      return (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500 w-20 shrink-0">{SCORE_LABEL[k]}</span>
+                          <div className="flex-1 h-2 rounded-full bg-[#e8ecf4] overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${isMax ? "bg-[#2d5a27]" : "bg-gray-400"}`}
+                              style={{ width: `${Math.max(pct, 2)}%` }}
+                            />
+                          </div>
+                          <span className={`text-xs w-8 text-right ${isMax ? "text-[#2d5a27] font-semibold" : "text-gray-400"}`}>
+                            {val.toFixed(1)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Verbos */}
+              {verbos.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
+                    Verbos ({verbos.length})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {verbos.map((v, i) => (
+                      <span
+                        key={i}
+                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${TIPO_COLOR[v.tipo] ?? "bg-gray-100 text-gray-700"}`}
+                      >
+                        {v.verbo}
+                        <span className="ml-1 opacity-60 text-[10px]">
+                          {v.forca === "forte" ? "●" : "○"}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-gray-400 mt-1.5">
+                    ● forte &nbsp; ○ fraco &nbsp;·&nbsp;
+                    <span className="text-amber-700">■</span> Deôntico &nbsp;
+                    <span className="text-sky-700">■</span> Epistêmico &nbsp;
+                    <span className="text-emerald-700">■</span> Dinâmico
+                  </p>
+                </div>
+              )}
+
+              {/* Description */}
+              {a.descricao && (
+                <div>
+                  <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Descrição</p>
+                  <p className="text-xs text-gray-600 leading-relaxed line-clamp-4">{a.descricao}</p>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+// ─── Verbos Tab ───────────────────────────────────────────────────────────────
+
+interface VerbEntry {
+  verbo: string
+  infinitivo: string
+  tipo: string
+  forca: string
+  count: number
+  servicos: string[]
+}
+
+function VerbosTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
+  const [search, setSearch] = useState("")
+  const [sortBy, setSortBy] = useState<"count" | "verbo" | "tipo">("count")
+  const [filterTipo, setFilterTipo] = useState<string>("all")
+
+  const catalog = useMemo(() => {
+    const map = new Map<string, VerbEntry>()
+    for (const a of avaliacoes) {
+      const verbos = Array.isArray(a.verbos) ? (a.verbos as VerbRow[]) : []
+      for (const v of verbos) {
+        const key = `${v.infinitivo ?? v.verbo}::${v.tipo}::${v.forca}`
+        const existing = map.get(key)
+        if (existing) {
+          existing.count++
+          if (!existing.servicos.includes(a.nomeServico)) {
+            existing.servicos.push(a.nomeServico)
+          }
+        } else {
+          map.set(key, {
+            verbo: v.verbo,
+            infinitivo: v.infinitivo ?? v.verbo,
+            tipo: v.tipo,
+            forca: v.forca,
+            count: 1,
+            servicos: [a.nomeServico],
+          })
+        }
+      }
+    }
+    return Array.from(map.values())
+  }, [avaliacoes])
+
+  const typeCounts = useMemo(() => {
+    const c: Record<string, number> = { all: catalog.length }
+    for (const e of catalog) {
+      c[e.tipo] = (c[e.tipo] ?? 0) + 1
+    }
+    return c
+  }, [catalog])
+
+  const filtered = useMemo(() => {
+    let list = catalog
+    if (filterTipo !== "all") list = list.filter((e) => e.tipo === filterTipo)
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      list = list.filter(
+        (e) =>
+          e.verbo.toLowerCase().includes(q) ||
+          e.infinitivo.toLowerCase().includes(q)
+      )
+    }
+    return [...list].sort((a, b) => {
+      if (sortBy === "count") return b.count - a.count
+      if (sortBy === "verbo") return a.infinitivo.localeCompare(b.infinitivo)
+      return a.tipo.localeCompare(b.tipo)
+    })
+  }, [catalog, search, filterTipo, sortBy])
+
+  // Distribution totals for summary bar
+  const dist = useMemo(() => ({
+    deontico: catalog.filter((e) => e.tipo === "deontico").reduce((s, e) => s + e.count, 0),
+    epistemico: catalog.filter((e) => e.tipo === "epistemico").reduce((s, e) => s + e.count, 0),
+    dinamico: catalog.filter((e) => e.tipo === "dinamico").reduce((s, e) => s + e.count, 0),
+  }), [catalog])
+  const distTotal = dist.deontico + dist.epistemico + dist.dinamico
+
+  if (catalog.length === 0) {
+    return (
+      <NeumorphicCard className="!p-10">
+        <div className="text-center text-gray-400 text-sm">
+          <BookOpen className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+          Nenhum verbo catalogado ainda. Avaliações precisam ser realizadas primeiro.
+        </div>
+      </NeumorphicCard>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Summary distribution */}
+      <NeumorphicCard className="!p-5">
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
+          Distribuição — {catalog.length} tipos únicos · {distTotal} ocorrências totais
+        </p>
+        <div className="grid grid-cols-3 gap-3">
+          {[
+            { key: "deontico", label: "Deôntico", color: "bg-amber-400", textColor: "text-amber-800", count: dist.deontico },
+            { key: "epistemico", label: "Epistêmico", color: "bg-sky-400", textColor: "text-sky-800", count: dist.epistemico },
+            { key: "dinamico", label: "Dinâmico", color: "bg-emerald-400", textColor: "text-emerald-800", count: dist.dinamico },
+          ].map(({ label, color, textColor, count, key: k }) => {
+            const pct = distTotal > 0 ? (count / distTotal) * 100 : 0
+            return (
+              <div key={k} className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <span className={`font-medium ${textColor}`}>{label}</span>
+                  <span className="text-gray-500">{count}</span>
+                </div>
+                <div className="h-2 rounded-full bg-[#e8ecf4] overflow-hidden">
+                  <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+                </div>
+                <p className="text-[10px] text-gray-400">{pct.toFixed(1)}%</p>
+              </div>
+            )
+          })}
+        </div>
+      </NeumorphicCard>
+
+      {/* Controls */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Buscar verbo..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] text-sm text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-[#2d5a27]/20"
+          />
+        </div>
+
+        <div className="flex gap-2 flex-wrap items-center">
+          {/* Type filter */}
+          {[
+            { key: "all", label: "Todos" },
+            { key: "deontico", label: "Deôntico" },
+            { key: "epistemico", label: "Epistêmico" },
+            { key: "dinamico", label: "Dinâmico" },
+          ].map((f) => (
+            <button
+              key={f.key}
+              onClick={() => setFilterTipo(f.key)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                filterTipo === f.key
+                  ? "bg-[#2d5a27] text-white shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]"
+                  : "bg-[#f0f3fa] text-gray-600 shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80"
+              }`}
+            >
+              {f.label}
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${filterTipo === f.key ? "bg-white/20" : "bg-gray-200 text-gray-600"}`}>
+                {typeCounts[f.key] ?? 0}
+              </span>
+            </button>
+          ))}
+
+          {/* Sort */}
+          <div className="ml-auto flex items-center gap-1">
+            <ArrowUpDown className="w-3.5 h-3.5 text-gray-400" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="text-xs bg-[#f0f3fa] text-gray-600 rounded-xl shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] px-2 py-1.5 outline-none"
+            >
+              <option value="count">Mais usados</option>
+              <option value="verbo">Alfabético</option>
+              <option value="tipo">Tipo</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Table header */}
+      <div className="grid grid-cols-12 gap-2 px-4 text-[10px] font-semibold text-gray-400 uppercase tracking-wider">
+        <span className="col-span-4">Verbo / Infinitivo</span>
+        <span className="col-span-3">Tipo</span>
+        <span className="col-span-2">Força</span>
+        <span className="col-span-1 text-right">Usos</span>
+        <span className="col-span-2 text-right">Serviços</span>
+      </div>
+
+      {/* Verb rows */}
+      <div className="space-y-2">
+        {filtered.length === 0 ? (
+          <NeumorphicCard className="!p-6">
+            <p className="text-center text-gray-400 text-sm">Nenhum verbo encontrado.</p>
+          </NeumorphicCard>
+        ) : (
+          filtered.map((e, i) => (
+            <NeumorphicCard key={i} className="!p-4">
+              <div className="grid grid-cols-12 gap-2 items-center">
+                <div className="col-span-4">
+                  <p className="text-sm font-medium text-gray-800 truncate">{e.verbo}</p>
+                  {e.infinitivo !== e.verbo && (
+                    <p className="text-[10px] text-gray-400">{e.infinitivo}</p>
+                  )}
+                </div>
+                <div className="col-span-3">
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${TIPO_COLOR[e.tipo] ?? "bg-gray-100 text-gray-700"}`}>
+                    {TIPO_LABEL[e.tipo] ?? e.tipo}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className={`text-xs ${e.forca === "forte" ? "text-gray-800 font-semibold" : "text-gray-400"}`}>
+                    {e.forca === "forte" ? "Forte ●" : "Fraco ○"}
+                  </span>
+                </div>
+                <div className="col-span-1 text-right">
+                  <span className="text-sm font-bold text-[#2d5a27]">{e.count}</span>
+                </div>
+                <div className="col-span-2 text-right">
+                  <span className="text-xs text-gray-400">{e.servicos.length}</span>
+                </div>
+              </div>
+            </NeumorphicCard>
+          ))
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ─── Avaliações Tab ───────────────────────────────────────────────────────────
+
+function AvaliacoesTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
+  const [search, setSearch] = useState("")
+  const [filterCat, setFilterCat] = useState("all")
+  const [filterAlert, setFilterAlert] = useState(false)
+  const [sortBy, setSortBy] = useState<"date" | "nome" | "cat">("date")
+  const [expanded, setExpanded] = useState<string | null>(null)
+
+  const categorias = useMemo(() => {
+    const s = new Set<string>()
+    for (const a of avaliacoes) s.add(a.categoriaPrincipal)
+    return Array.from(s).sort()
+  }, [avaliacoes])
+
+  const filtered = useMemo(() => {
+    let list = avaliacoes
+    if (filterCat !== "all") list = list.filter((a) => a.categoriaPrincipal === filterCat)
+    if (filterAlert) list = list.filter((a) => !!a.alertaGovernanca)
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      list = list.filter(
+        (a) =>
+          a.nomeServico.toLowerCase().includes(q) ||
+          (a.userName ?? "").toLowerCase().includes(q) ||
+          (a.userEmail ?? "").toLowerCase().includes(q)
+      )
+    }
+    return [...list].sort((a, b) => {
+      if (sortBy === "date") return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      if (sortBy === "nome") return a.nomeServico.localeCompare(b.nomeServico)
+      return a.categoriaPrincipal.localeCompare(b.categoriaPrincipal)
+    })
+  }, [avaliacoes, filterCat, filterAlert, search, sortBy])
+
+  const withAlert = avaliacoes.filter((a) => !!a.alertaGovernanca).length
+
+  if (avaliacoes.length === 0) {
+    return (
+      <NeumorphicCard className="!p-10">
+        <div className="text-center text-gray-400 text-sm">
+          <ClipboardList className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+          Nenhuma avaliação registrada ainda.
+        </div>
+      </NeumorphicCard>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Controls */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Buscar por serviço, usuário..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] text-sm text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-[#2d5a27]/20"
+          />
+        </div>
+
+        <div className="flex gap-2 flex-wrap items-center">
+          {/* Category filter */}
+          {["all", ...categorias].map((cat) => (
+            <button
+              key={cat}
+              onClick={() => setFilterCat(cat)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                filterCat === cat
+                  ? "bg-[#2d5a27] text-white shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]"
+                  : "bg-[#f0f3fa] text-gray-600 shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80"
+              }`}
+            >
+              {cat === "all" ? `Todas (${avaliacoes.length})` : cat}
+            </button>
+          ))}
+
+          {/* Alert filter */}
+          {withAlert > 0 && (
+            <button
+              onClick={() => setFilterAlert((f) => !f)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                filterAlert
+                  ? "bg-amber-500 text-white shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]"
+                  : "bg-[#f0f3fa] text-amber-600 shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80"
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Alerta ({withAlert})
+            </button>
+          )}
+
+          {/* Sort */}
+          <div className="ml-auto flex items-center gap-1">
+            <ArrowUpDown className="w-3.5 h-3.5 text-gray-400" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="text-xs bg-[#f0f3fa] text-gray-600 rounded-xl shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] px-2 py-1.5 outline-none"
+            >
+              <option value="date">Mais recentes</option>
+              <option value="nome">Nome A-Z</option>
+              <option value="cat">Categoria</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* List */}
+      {filtered.length === 0 ? (
+        <NeumorphicCard className="!p-6">
+          <p className="text-center text-gray-400 text-sm">Nenhuma avaliação encontrada.</p>
+        </NeumorphicCard>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((a) => (
+            <AvaliacaoItem
+              key={a.id}
+              a={a}
+              expanded={expanded === a.id}
+              onToggle={() => setExpanded(expanded === a.id ? null : a.id)}
+              showUser
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Main Component ───────────────────────────────────────────────────────────
+
+type Tab = "usuarios" | "avaliacoes" | "verbos"
 
 export function AdminDashboard({
   usuarios,
   currentUserId,
+  totalAvaliacoes,
+  todasAvaliacoes,
 }: {
   usuarios: Usuario[]
   currentUserId: string
+  totalAvaliacoes: number
+  todasAvaliacoes: AvaliacaoRow[]
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState("")
+  const [activeTab, setActiveTab] = useState<Tab>("usuarios")
+
+  // Users tab state
+  const [search, setSearch] = useState("")
+  const [filterRole, setFilterRole] = useState<"all" | "admin" | "user" | "banned">("all")
+
+  // Evaluation modal state (per-user)
   const [verAvaliacoesDe, setVerAvaliacoesDe] = useState<Usuario | null>(null)
   const [avaliacoes, setAvaliacoes] = useState<AvaliacaoRow[]>([])
   const [loadingAval, setLoadingAval] = useState(false)
+  const [expandedAval, setExpandedAval] = useState<string | null>(null)
 
   const totalAdmins = usuarios.filter((u) => u.role === "admin").length
   const totalBanidos = usuarios.filter((u) => u.banned).length
+  const totalVerbosUnicos = useMemo(() => {
+    const seen = new Set<string>()
+    for (const a of todasAvaliacoes) {
+      const verbos = Array.isArray(a.verbos) ? (a.verbos as VerbRow[]) : []
+      for (const v of verbos) seen.add(v.infinitivo ?? v.verbo)
+    }
+    return seen.size
+  }, [todasAvaliacoes])
+
+  const filtered = useMemo(() => {
+    let list = usuarios
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      list = list.filter(
+        (u) =>
+          u.name.toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.organizacao ?? "").toLowerCase().includes(q)
+      )
+    }
+    if (filterRole === "admin") list = list.filter((u) => u.role === "admin")
+    else if (filterRole === "user") list = list.filter((u) => u.role !== "admin" && !u.banned)
+    else if (filterRole === "banned") list = list.filter((u) => u.banned)
+    return list
+  }, [usuarios, search, filterRole])
 
   const run = (fn: () => Promise<unknown>) => {
     setError("")
@@ -73,20 +666,12 @@ export function AdminDashboard({
   }
 
   const handleRemover = (u: Usuario) => {
-    if (
-      !confirm(
-        `Remover ${u.name} (${u.email})? Esta ação é permanente e apaga as avaliações do usuário.`
-      )
-    )
-      return
+    if (!confirm(`Remover ${u.name} (${u.email})? Esta ação é permanente e apaga as avaliações do usuário.`)) return
     run(() => removerUsuario(u.id))
   }
 
   const handleBanir = (u: Usuario) => {
-    if (u.banned) {
-      run(() => definirBanimento(u.id, false))
-      return
-    }
+    if (u.banned) { run(() => definirBanimento(u.id, false)); return }
     const reason = prompt("Motivo do banimento (opcional):") ?? undefined
     run(() => definirBanimento(u.id, true, reason))
   }
@@ -95,6 +680,7 @@ export function AdminDashboard({
     setVerAvaliacoesDe(u)
     setLoadingAval(true)
     setAvaliacoes([])
+    setExpandedAval(null)
     try {
       const data = await avaliacoesDoUsuario(u.id)
       setAvaliacoes(data as AvaliacaoRow[])
@@ -111,233 +697,270 @@ export function AdminDashboard({
     router.refresh()
   }
 
-  const fmtData = (d: Date | string) =>
-    new Date(d).toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    })
+  const filterTabs: { key: typeof filterRole; label: string; count: number }[] = [
+    { key: "all", label: "Todos", count: usuarios.length },
+    { key: "admin", label: "Admins", count: totalAdmins },
+    { key: "user", label: "Usuários", count: usuarios.length - totalAdmins - totalBanidos },
+    { key: "banned", label: "Banidos", count: totalBanidos },
+  ]
+
+  const navTabs: { key: Tab; label: string; icon: React.ReactNode }[] = [
+    { key: "usuarios", label: "Usuários", icon: <Users className="w-4 h-4" /> },
+    { key: "avaliacoes", label: "Avaliações", icon: <ClipboardList className="w-4 h-4" /> },
+    { key: "verbos", label: "Verbos", icon: <BookOpen className="w-4 h-4" /> },
+  ]
 
   return (
     <main className="min-h-screen bg-[#f0f3fa] p-4 md:p-8">
-      <div className="max-w-5xl mx-auto">
+      <div className="max-w-5xl mx-auto space-y-6">
+
         {/* Header */}
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-[#f0f3fa] rounded-full flex items-center justify-center shadow-[6px_6px_12px_#d1d9e6,-6px_-6px_12px_#ffffff]">
+            <div className="w-12 h-12 bg-[#f0f3fa] rounded-full flex items-center justify-center shadow-[6px_6px_12px_#d1d9e6,-6px_-6px_12px_#ffffff] shrink-0">
               <Shield className="w-6 h-6 text-[#2d5a27]" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-gray-800">Administração</h1>
-              <p className="text-sm text-gray-500">Gerenciamento de usuários</p>
+              <h1 className="text-xl font-bold text-gray-800 leading-tight">Central de Controle</h1>
+              <p className="text-sm text-gray-500">Administração do sistema</p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <NeumorphicButton variant="secondary" onClick={() => router.push("/dashboard")}>
-              <ArrowLeft className="w-4 h-4 mr-2 inline" />
-              Voltar
+              <ArrowLeft className="w-4 h-4 mr-1.5 inline" />
+              Dashboard
             </NeumorphicButton>
             <NeumorphicButton variant="secondary" onClick={handleLogout}>
+              <LogOut className="w-4 h-4 mr-1.5 inline" />
               Sair
             </NeumorphicButton>
           </div>
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-3 gap-4 md:gap-6 mb-6">
-          <NeumorphicCard className="p-5 md:p-6">
-            <div className="flex items-center gap-3">
-              <Users className="w-7 h-7 text-[#2d5a27]" />
-              <div>
-                <div className="text-2xl font-bold text-gray-800">{usuarios.length}</div>
-                <div className="text-xs text-gray-500">Usuários</div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { icon: <Users className="w-5 h-5 text-[#2d5a27]" />, value: usuarios.length, label: "Usuários" },
+            { icon: <ClipboardList className="w-5 h-5 text-[#2d5a27]" />, value: totalAvaliacoes, label: "Avaliações" },
+            { icon: <BookOpen className="w-5 h-5 text-[#2d5a27]" />, value: totalVerbosUnicos, label: "Verbos únicos" },
+            { icon: <Ban className="w-5 h-5 text-red-500" />, value: totalBanidos, label: "Banidos" },
+          ].map(({ icon, value, label }) => (
+            <NeumorphicCard key={label} className="!p-5">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 bg-[#f0f3fa] rounded-full flex items-center justify-center shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] shrink-0">
+                  {icon}
+                </div>
+                <div>
+                  <div className="text-2xl font-bold text-gray-800 leading-none">{value}</div>
+                  <div className="text-xs text-gray-500 mt-0.5">{label}</div>
+                </div>
               </div>
-            </div>
-          </NeumorphicCard>
-          <NeumorphicCard className="p-5 md:p-6">
-            <div className="flex items-center gap-3">
-              <Shield className="w-7 h-7 text-[#2d5a27]" />
-              <div>
-                <div className="text-2xl font-bold text-gray-800">{totalAdmins}</div>
-                <div className="text-xs text-gray-500">Admins</div>
-              </div>
-            </div>
-          </NeumorphicCard>
-          <NeumorphicCard className="p-5 md:p-6">
-            <div className="flex items-center gap-3">
-              <Ban className="w-7 h-7 text-red-500" />
-              <div>
-                <div className="text-2xl font-bold text-gray-800">{totalBanidos}</div>
-                <div className="text-xs text-gray-500">Banidos</div>
-              </div>
-            </div>
-          </NeumorphicCard>
+            </NeumorphicCard>
+          ))}
         </div>
 
-        {error && (
+        {/* Error */}
+        <AnimatePresence>
+          {error && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="px-4 py-3 rounded-2xl bg-red-50 text-red-600 text-sm shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              {error}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Nav tabs */}
+        <div className="flex gap-2">
+          {navTabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setActiveTab(t.key)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-medium transition ${
+                activeTab === t.key
+                  ? "bg-[#2d5a27] text-white shadow-[6px_6px_12px_#d1d9e6,-6px_-6px_12px_#ffffff]"
+                  : "bg-[#f0f3fa] text-gray-600 shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80"
+              }`}
+            >
+              {t.icon}
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Tab content */}
+        <AnimatePresence mode="wait">
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
+            key={activeTab}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mb-4 px-4 py-3 rounded-2xl bg-red-50 text-red-600 text-sm shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff]"
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.15 }}
           >
-            {error}
-          </motion.div>
-        )}
-
-        {/* Users list */}
-        <div className="space-y-4">
-          {usuarios.map((u) => {
-            const isSelf = u.id === currentUserId
-            const isAdmin = u.role === "admin"
-            return (
-              <NeumorphicCard key={u.id} className="p-5 md:p-6">
-                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-semibold text-gray-800 truncate">{u.name}</h3>
-                      {isAdmin && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-[#2d5a27] text-white">
-                          Admin
-                        </span>
-                      )}
-                      {u.banned && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-red-500 text-white">
-                          Banido
-                        </span>
-                      )}
-                      {isSelf && (
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-gray-200 text-gray-600">
-                          Você
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-sm text-gray-500 truncate">{u.email}</p>
-                    <p className="text-xs text-gray-400">
-                      {u.organizacao ? `${u.organizacao} · ` : ""}Desde {fmtData(u.createdAt)}
-                      {u.banned && u.banReason ? ` · Motivo: ${u.banReason}` : ""}
-                    </p>
+            {activeTab === "usuarios" && (
+              <div className="space-y-4">
+                {/* Search + filter */}
+                <div className="space-y-3">
+                  <div className="relative">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Buscar por nome, e-mail ou organização..."
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] text-sm text-gray-700 placeholder-gray-400 outline-none focus:ring-2 focus:ring-[#2d5a27]/20"
+                    />
                   </div>
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      onClick={() => abrirAvaliacoes(u)}
-                      disabled={isPending}
-                      title="Ver avaliações"
-                      className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-gray-600 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50"
-                    >
-                      <ClipboardList className="w-4 h-4" />
-                      Avaliações
-                    </button>
-
-                    <button
-                      onClick={() =>
-                        run(() => definirRole(u.id, isAdmin ? "user" : "admin"))
-                      }
-                      disabled={isPending}
-                      title={isAdmin ? "Rebaixar para usuário" : "Promover a admin"}
-                      className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-[#2d5a27] bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50"
-                    >
-                      {isAdmin ? (
-                        <>
-                          <ShieldOff className="w-4 h-4" />
-                          Rebaixar
-                        </>
-                      ) : (
-                        <>
-                          <Shield className="w-4 h-4" />
-                          Promover
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      onClick={() => handleBanir(u)}
-                      disabled={isPending}
-                      title={u.banned ? "Desbanir" : "Banir"}
-                      className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-amber-600 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50"
-                    >
-                      {u.banned ? (
-                        <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          Desbanir
-                        </>
-                      ) : (
-                        <>
-                          <Ban className="w-4 h-4" />
-                          Banir
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      onClick={() => handleRemover(u)}
-                      disabled={isPending}
-                      title="Remover usuário"
-                      className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-red-500 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Remover
-                    </button>
+                  <div className="flex gap-2 flex-wrap">
+                    {filterTabs.map((tab) => (
+                      <button
+                        key={tab.key}
+                        onClick={() => setFilterRole(tab.key)}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                          filterRole === tab.key
+                            ? "bg-[#2d5a27] text-white shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]"
+                            : "bg-[#f0f3fa] text-gray-600 shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80"
+                        }`}
+                      >
+                        {tab.label}
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${filterRole === tab.key ? "bg-white/20" : "bg-gray-200 text-gray-600"}`}>
+                          {tab.count}
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 </div>
-              </NeumorphicCard>
-            )
-          })}
-        </div>
-      </div>
 
-      {/* Avaliacoes modal */}
-      {verAvaliacoesDe && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30">
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="w-full max-w-lg max-h-[80vh] overflow-y-auto bg-[#f0f3fa] rounded-3xl p-6 shadow-[20px_20px_40px_#d1d9e6,-20px_-20px_40px_#ffffff]"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-bold text-gray-800">Avaliações</h3>
-                <p className="text-sm text-gray-500">{verAvaliacoesDe.name}</p>
-              </div>
-              <button
-                onClick={() => setVerAvaliacoesDe(null)}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-gray-500 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition"
-                aria-label="Fechar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {loadingAval ? (
-              <p className="text-sm text-gray-400 py-6 text-center">Carregando...</p>
-            ) : avaliacoes.length === 0 ? (
-              <p className="text-sm text-gray-400 py-6 text-center">
-                Este usuário ainda não tem avaliações.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {avaliacoes.map((a) => (
-                  <div
-                    key={a.id}
-                    className="p-4 rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="font-medium text-gray-800 truncate">{a.nomeServico}</h4>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-[#2d5a27] text-white whitespace-nowrap">
-                        {a.categoriaPrincipal}
-                      </span>
+                {/* User list */}
+                {filtered.length === 0 ? (
+                  <NeumorphicCard className="!p-8">
+                    <div className="text-center text-gray-400 text-sm">
+                      {search ? "Nenhum usuário encontrado para esta busca." : "Nenhum usuário nesta categoria."}
                     </div>
-                    <p className="text-xs text-gray-400 mt-1">{fmtData(a.createdAt)}</p>
-                    {a.alertaGovernanca && (
-                      <p className="text-xs text-amber-600 mt-2">{a.alertaGovernanca}</p>
-                    )}
+                  </NeumorphicCard>
+                ) : (
+                  <div className="space-y-3">
+                    {filtered.map((u) => {
+                      const isSelf = u.id === currentUserId
+                      const isAdmin = u.role === "admin"
+                      return (
+                        <NeumorphicCard key={u.id} className="!p-5">
+                          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-semibold text-gray-800 truncate">{u.name}</span>
+                                {isAdmin && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#2d5a27] text-white uppercase tracking-wide">Admin</span>
+                                )}
+                                {u.banned && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-500 text-white uppercase tracking-wide">Banido</span>
+                                )}
+                                {isSelf && (
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 uppercase tracking-wide">Você</span>
+                                )}
+                              </div>
+                              <p className="text-sm text-gray-500 truncate mt-0.5">{u.email}</p>
+                              <p className="text-xs text-gray-400 mt-0.5">
+                                {u.organizacao ? `${u.organizacao} · ` : ""}
+                                Desde {fmtData(u.createdAt)}
+                                {u.banned && u.banReason ? ` · ${u.banReason}` : ""}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap shrink-0">
+                              <button onClick={() => abrirAvaliacoes(u)} disabled={isPending} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-gray-600 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50">
+                                <ClipboardList className="w-4 h-4" />Avaliações
+                              </button>
+                              <button onClick={() => run(() => definirRole(u.id, isAdmin ? "user" : "admin"))} disabled={isPending} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-[#2d5a27] bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50">
+                                {isAdmin ? <><ShieldOff className="w-4 h-4" />Rebaixar</> : <><Shield className="w-4 h-4" />Promover</>}
+                              </button>
+                              <button onClick={() => handleBanir(u)} disabled={isPending} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-amber-600 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50">
+                                {u.banned ? <><CheckCircle2 className="w-4 h-4" />Desbanir</> : <><Ban className="w-4 h-4" />Banir</>}
+                              </button>
+                              <button onClick={() => handleRemover(u)} disabled={isPending} className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-xl text-red-500 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition disabled:opacity-50">
+                                <Trash2 className="w-4 h-4" />Remover
+                              </button>
+                            </div>
+                          </div>
+                        </NeumorphicCard>
+                      )
+                    })}
                   </div>
-                ))}
+                )}
               </div>
             )}
+
+            {activeTab === "avaliacoes" && (
+              <AvaliacoesTab avaliacoes={todasAvaliacoes} />
+            )}
+
+            {activeTab === "verbos" && (
+              <VerbosTab avaliacoes={todasAvaliacoes} />
+            )}
           </motion.div>
-        </div>
-      )}
+        </AnimatePresence>
+      </div>
+
+      {/* Per-user evaluations modal */}
+      <AnimatePresence>
+        {verAvaliacoesDe && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.18 }}
+              className="w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-[#f0f3fa] rounded-3xl shadow-[20px_20px_40px_#d1d9e6,-20px_-20px_40px_#ffffff]"
+            >
+              <div className="sticky top-0 bg-[#f0f3fa] rounded-t-3xl px-6 pt-6 pb-4 flex items-start justify-between gap-4 border-b border-gray-200/60 z-10">
+                <div>
+                  <h3 className="font-bold text-gray-800 text-base">Avaliações</h3>
+                  <p className="text-sm text-gray-500 mt-0.5">
+                    {verAvaliacoesDe.name}
+                    {!loadingAval && (
+                      <span className="ml-2 text-xs text-gray-400">
+                        ({avaliacoes.length} {avaliacoes.length === 1 ? "registro" : "registros"})
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setVerAvaliacoesDe(null)}
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-gray-500 bg-[#f0f3fa] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff] hover:opacity-80 transition shrink-0"
+                  aria-label="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-6 py-4">
+                {loadingAval ? (
+                  <p className="text-sm text-gray-400 py-8 text-center">Carregando...</p>
+                ) : avaliacoes.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <ClipboardList className="w-10 h-10 text-gray-300 mx-auto mb-3" />
+                    <p className="text-sm text-gray-400">Este usuário ainda não tem avaliações.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pb-2">
+                    {avaliacoes.map((a) => (
+                      <AvaliacaoItem
+                        key={a.id}
+                        a={a}
+                        expanded={expandedAval === a.id}
+                        onToggle={() => setExpandedAval(expandedAval === a.id ? null : a.id)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </main>
   )
 }

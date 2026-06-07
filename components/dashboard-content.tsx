@@ -7,8 +7,9 @@ import { authClient } from "@/lib/auth-client"
 import { useApp } from "@/lib/context"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
-import { Leaf, ClipboardList, User, LogOut, Shield } from "lucide-react"
+import { Leaf, ClipboardList, User, LogOut, Shield, Plus } from "lucide-react"
 import dynamic from "next/dynamic"
+import { AvaliacoesHistorico } from "@/components/avaliacoes-historico"
 
 const TokenBalanceWidget = dynamic(
   () => import("@/components/token-balance-widget").then((m) => m.TokenBalanceWidget),
@@ -105,58 +106,31 @@ export function DashboardContent() {
           </div>
         </NeumorphicCard>
 
-        {/* Main Action */}
-        <NeumorphicCard>
-          <div className="text-center py-8">
-            <motion.div
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: "spring", delay: 0.2 }}
-              className="w-24 h-24 bg-[#f0f3fa] rounded-full flex items-center justify-center shadow-[8px_8px_16px_#d1d9e6,-8px_-8px_16px_#ffffff] mx-auto mb-6"
-            >
-              <ClipboardList className="w-12 h-12 text-[#2d5a27]" />
-            </motion.div>
-
-            <h3 className="text-xl font-semibold text-gray-800 mb-2">
-              Avaliador de Propostas
-            </h3>
-            <p className="text-gray-500 mb-6 max-w-md mx-auto">
-              Analise propostas de serviços comunitários usando a metodologia de assinatura modal do GPBRV Commons.
-            </p>
-
-            <NeumorphicButton onClick={handleNovaAvaliacao} className="px-8">
+        {/* New evaluation CTA */}
+        <NeumorphicCard className="mb-6">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-[#f0f3fa] rounded-full flex items-center justify-center shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]">
+                <ClipboardList className="w-5 h-5 text-[#2d5a27]" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-gray-800 text-sm">Avaliador de Propostas</h3>
+                <p className="text-xs text-gray-500">Análise por assinatura modal</p>
+              </div>
+            </div>
+            <NeumorphicButton onClick={handleNovaAvaliacao} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" />
               Nova Avaliação
             </NeumorphicButton>
           </div>
         </NeumorphicCard>
 
         {/* Token Balance Widget — only renders when a Web3 wallet is connected */}
+        <TokenBalanceWidget />
+
+        {/* Saved evaluations history */}
         <div className="mt-6">
-          <TokenBalanceWidget />
-        </div>
-
-        {/* Info Cards */}
-        <div className="grid md:grid-cols-2 gap-6 mt-6">
-          <NeumorphicCard>
-            <h4 className="font-semibold text-gray-800 mb-2">Como funciona?</h4>
-            <ol className="text-sm text-gray-600 space-y-2">
-              <li>1. Descreva o serviço proposto</li>
-              <li>2. Identifique os verbos modais</li>
-              <li>3. Analise a assinatura modal</li>
-              <li>4. Veja as categorias funcionais</li>
-              <li>5. Receba o resumo da avaliação</li>
-            </ol>
-          </NeumorphicCard>
-
-          <NeumorphicCard>
-            <h4 className="font-semibold text-gray-800 mb-2">Categorias Funcionais</h4>
-            <ul className="text-sm text-gray-600 space-y-2">
-              <li><span className="text-[#2d5a27] font-medium">Provisão:</span> Entrega direta de bens/serviços</li>
-              <li><span className="text-[#2d5a27] font-medium">Suporte:</span> Capacitação e assistência</li>
-              <li><span className="text-[#2d5a27] font-medium">Cultura:</span> Mudança de comportamento</li>
-              <li><span className="text-[#2d5a27] font-medium">Regulação:</span> Normas e fiscalização</li>
-            </ul>
-          </NeumorphicCard>
+          <AvaliacoesHistorico />
         </div>
       </div>
     </main>

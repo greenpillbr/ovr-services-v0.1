@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { user as userTable, avaliacao } from "@/lib/db/schema"
-import { desc, eq } from "drizzle-orm"
+import { count, desc, eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { ADMIN_EMAIL } from "@/lib/constants"
@@ -112,4 +112,35 @@ export async function avaliacoesDoUsuario(userId: string) {
     .from(avaliacao)
     .where(eq(avaliacao.userId, userId))
     .orderBy(desc(avaliacao.createdAt))
+}
+
+export async function contarAvaliacoes() {
+  await requireAdminUser()
+  const [row] = await db.select({ total: count() }).from(avaliacao)
+  return row?.total ?? 0
+}
+
+// Fetch all evaluations across all users for the admin corpus view.
+// Joins with user to show who submitted each one.
+export async function listarTodasAvaliacoes() {
+  await requireAdminUser()
+  const rows = await db
+    .select({
+      id: avaliacao.id,
+      userId: avaliacao.userId,
+      nomeServico: avaliacao.nomeServico,
+      descricao: avaliacao.descricao,
+      categoriaPrincipal: avaliacao.categoriaPrincipal,
+      alertaGovernanca: avaliacao.alertaGovernanca,
+      scores: avaliacao.scores,
+      assinaturaModal: avaliacao.assinaturaModal,
+      verbos: avaliacao.verbos,
+      createdAt: avaliacao.createdAt,
+      userName: userTable.name,
+      userEmail: userTable.email,
+    })
+    .from(avaliacao)
+    .leftJoin(userTable, eq(avaliacao.userId, userTable.id))
+    .orderBy(desc(avaliacao.createdAt))
+  return rows
 }
