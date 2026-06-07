@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, boolean, jsonb } from "drizzle-orm/pg-core"
+import { pgTable, text, timestamp, boolean, jsonb, integer } from "drizzle-orm/pg-core"
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -58,6 +58,18 @@ export const verification = pgTable("verification", {
   expiresAt: timestamp("expiresAt").notNull(),
   createdAt: timestamp("createdAt").$defaultFn(() => new Date()),
   updatedAt: timestamp("updatedAt").$defaultFn(() => new Date()),
+})
+
+// SIWE (Sign-In With Ethereum) wallet addresses linked to users
+export const walletAddress = pgTable("walletAddress", {
+  id: text("id").primaryKey(),
+  userId: text("userId")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  address: text("address").notNull(),
+  chainId: integer("chainId").notNull(),
+  isPrimary: boolean("isPrimary").default(false),
+  createdAt: timestamp("createdAt").notNull(),
 })
 
 export const avaliacao = pgTable("avaliacao", {
