@@ -1,7 +1,5 @@
 import { createConfig, http } from "wagmi"
-import { injected } from "@wagmi/connectors/injected"
-import { walletConnect } from "@wagmi/connectors/walletConnect"
-import { coinbaseWallet } from "@wagmi/connectors/coinbaseWallet"
+import { injected, walletConnect, coinbaseWallet } from "wagmi/connectors"
 import { defineChain } from "viem"
 
 // CELO Mainnet — chain id 42220
