@@ -212,3 +212,30 @@ export async function listarTodasAvaliacoes() {
     .orderBy(desc(avaliacao.createdAt))
   return rows
 }
+
+// Fetch evaluations flagged for human review due to semantic ambiguity
+export async function listarAvaliacoesParaRevisao() {
+  await requireAdminUser()
+  const rows = await db
+    .select({
+      id: avaliacao.id,
+      userId: avaliacao.userId,
+      nomeServico: avaliacao.nomeServico,
+      descricao: avaliacao.descricao,
+      categoriaPrincipal: avaliacao.categoriaPrincipal,
+      alertaGovernanca: avaliacao.alertaGovernanca,
+      scores: avaliacao.scores,
+      assinaturaModal: avaliacao.assinaturaModal,
+      verbos: avaliacao.verbos,
+      ambiguidadeNivel: avaliacao.ambiguidadeNivel,
+      analiseSemantica: avaliacao.analiseSemantica,
+      createdAt: avaliacao.createdAt,
+      userName: userTable.name,
+      userEmail: userTable.email,
+    })
+    .from(avaliacao)
+    .leftJoin(userTable, eq(avaliacao.userId, userTable.id))
+    .where(eq(avaliacao.requiresHumanReview, true))
+    .orderBy(desc(avaliacao.ambiguidadeNivel), desc(avaliacao.createdAt))
+  return rows
+}

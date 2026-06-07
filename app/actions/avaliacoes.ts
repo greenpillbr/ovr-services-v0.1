@@ -20,6 +20,10 @@ export interface SaveAvaliacaoInput {
   assinaturaModal: unknown
   verbos: unknown
   alertaGovernanca?: string | null
+  // Backend-only semantic analysis (silent, not shown to users)
+  analiseSemantica?: unknown
+  ambiguidadeNivel?: string | null
+  requiresHumanReview?: boolean
 }
 
 export async function salvarAvaliacao(input: SaveAvaliacaoInput) {
@@ -36,6 +40,9 @@ export async function salvarAvaliacao(input: SaveAvaliacaoInput) {
     assinaturaModal: input.assinaturaModal as never,
     verbos: input.verbos as never,
     alertaGovernanca: input.alertaGovernanca ?? null,
+    analiseSemantica: input.analiseSemantica as never,
+    ambiguidadeNivel: input.ambiguidadeNivel ?? null,
+    requiresHumanReview: input.requiresHumanReview ?? false,
     createdAt: now,
     updatedAt: now,
   })

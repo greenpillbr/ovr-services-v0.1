@@ -35,6 +35,7 @@ import {
   Save,
   RotateCcw,
   CheckCircle,
+  Eye,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -775,9 +776,138 @@ function LlmTab({ config }: { config: LlmConfigData }) {
   )
 }
 
+// ─── Review Tab ───────────────────────────────────────────────────────────────
+
+function ReviewTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+
+  if (avaliacoes.length === 0) {
+    return (
+      <NeumorphicCard>
+        <div className="text-center py-12 text-gray-400">
+          <Eye className="w-8 h-8 mx-auto mb-3 opacity-50" />
+          <p>Nenhuma avaliação marcada para revisão.</p>
+          <p className="text-xs mt-2">Avaliaçõescom ambiguidade alta serão mostradas aqui.</p>
+        </div>
+      </NeumorphicCard>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <NeumorphicCard>
+        <p className="text-sm text-gray-600 mb-4">
+          {avaliacoes.length} avaliação{avaliacoes.length !== 1 ? 'ões' : ''} marcada{avaliacoes.length !== 1 ? 's' : ''} para revisão humana.
+        </p>
+      </NeumorphicCard>
+
+      {avaliacoes.map((aval) => (
+        <motion.div
+          key={aval.id}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+        >
+          <NeumorphicCard
+            className={`cursor-pointer transition-all ${
+              expandedId === aval.id ? 'ring-2 ring-amber-300' : ''
+            }`}
+            onClick={() => setExpandedId(expandedId === aval.id ? null : aval.id)}
+          >
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-gray-800 truncate">{aval.nomeServico}</h3>
+                <p className="text-sm text-gray-500">{aval.userName ?? 'Anônimo'}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`px-2 py-1 rounded-full text-xs font-medium ${
+                    aval.ambiguidadeNivel === 'high'
+                      ? 'bg-red-100 text-red-700'
+                      : aval.ambiguidadeNivel === 'medium'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-yellow-100 text-yellow-700'
+                  }`}
+                >
+                  {aval.ambiguidadeNivel === 'high' ? 'Alta' : aval.ambiguidadeNivel === 'medium' ? 'Média' : 'Baixa'}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-gray-600 transition-transform ${expandedId === aval.id ? 'rotate-180' : ''}`}
+                />
+              </div>
+            </div>
+
+            {expandedId === aval.id && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="mt-4 pt-4 border-t border-gray-200 space-y-3"
+              >
+                {/* Category */}
+                <div>
+                  <span className="text-sm font-semibold text-gray-700">Categoria Principal:</span>
+                  <p className="text-sm text-gray-600">{aval.categoriaPrincipal}</p>
+                </div>
+
+                {/* Verbos */}
+                {Array.isArray(aval.verbos) && aval.verbos.length > 0 && (
+                  <div>
+                    <span className="text-sm font-semibold text-gray-700 block mb-2">Verbos Identificados:</span>
+                    <div className="flex flex-wrap gap-2">
+                      {(aval.verbos as VerbRow[]).map((v, i) => (
+                        <span
+                          key={i}
+                          className={`px-2 py-1 rounded-full text-xs ${
+                            v.tipo === 'deontico'
+                              ? 'bg-red-100 text-red-700'
+                              : v.tipo === 'epistemico'
+                                ? 'bg-blue-100 text-blue-700'
+                                : 'bg-green-100 text-green-700'
+                          }`}
+                        >
+                          {v.infinitivo} ({v.forca})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Semantic Analysis */}
+                {aval.analiseSemantica && (
+                  <div className="bg-gray-50 p-3 rounded-lg text-xs text-gray-600">
+                    <p className="font-medium mb-1 text-gray-700">Análise Semântica:</p>
+                    <p>{(aval.analiseSemantica as any).observacoes ?? 'Detalhes de análise disponíveis.'}</p>
+                  </div>
+                )}
+
+                {/* Scores */}
+                {aval.scores && (
+                  <div>
+                    <span className="text-sm font-semibold text-gray-700 block mb-2">Scores:</span>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {Object.entries(aval.scores as Record<string, any>).map(([cat, score]) => (
+                        cat !== 'hibrido' && (
+                          <div key={cat} className="flex justify-between">
+                            <span className="text-gray-600">{cat}:</span>
+                            <span className="font-medium text-gray-800">{typeof score === 'number' ? score.toFixed(1) : '—'}</span>
+                          </div>
+                        )
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </NeumorphicCard>
+        </motion.div>
+      ))}
+    </div>
+  )
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-type Tab = "usuarios" | "avaliacoes" | "verbos" | "llm"
+type Tab = "usuarios" | "avaliacoes" | "verbos" | "llm" | "review"
 
 export function AdminDashboard({
   usuarios,
@@ -785,12 +915,14 @@ export function AdminDashboard({
   totalAvaliacoes,
   todasAvaliacoes,
   llmConfig,
+  avaliacoesParaRevisao = [],
 }: {
   usuarios: Usuario[]
   currentUserId: string
   totalAvaliacoes: number
   todasAvaliacoes: AvaliacaoRow[]
   llmConfig: LlmConfigData
+  avaliacoesParaRevisao?: AvaliacaoRow[]
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -891,6 +1023,7 @@ export function AdminDashboard({
     { key: "avaliacoes", label: "Avaliações", icon: <ClipboardList className="w-4 h-4" /> },
     { key: "verbos", label: "Verbos", icon: <BookOpen className="w-4 h-4" /> },
     { key: "llm", label: "LLM", icon: <Cpu className="w-4 h-4" /> },
+    { key: "review", label: "Revisar", icon: <Eye className="w-4 h-4" />, badge: avaliacoesParaRevisao.length > 0 ? avaliacoesParaRevisao.length : undefined },
   ]
 
   return (
@@ -1086,6 +1219,10 @@ export function AdminDashboard({
 
             {activeTab === "llm" && (
               <LlmTab config={llmConfig} />
+            )}
+
+            {activeTab === "review" && (
+              <ReviewTab avaliacoes={avaliacoesParaRevisao} />
             )}
           </motion.div>
         </AnimatePresence>

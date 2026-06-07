@@ -1,7 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, type ReactNode } from 'react'
-import type { ServiceProposal, VerbAnalysis, ModalSignature, CategoryScores, EvaluationResult } from './types'
+import type { ServiceProposal, VerbAnalysis, ModalSignature, CategoryScores, EvaluationResult, AnaliseSemantica } from './types'
 import { calcularScores, identificarCategoriaPrincipal, gerarAlertaGovernanca } from './types'
 
 interface EvaluatorState {
@@ -11,6 +11,10 @@ interface EvaluatorState {
   assinaturaModal: ModalSignature | null
   scores: CategoryScores | null
   result: EvaluationResult | null
+  // Backend-only semantic analysis (silent, never shown to user)
+  analiseSemantica: AnaliseSemantica | null
+  ambiguidadeNivel: 'low' | 'medium' | 'high' | null
+  requiresHumanReview: boolean
 }
 
 interface AppContextType {
@@ -18,6 +22,7 @@ interface AppContextType {
   evaluator: EvaluatorState
   setProposal: (proposal: Partial<ServiceProposal>) => void
   setVerbos: (verbos: VerbAnalysis[]) => void
+  setAnaliseSemantica: (analise: AnaliseSemantica | null, ambiguidadeNivel: 'low' | 'medium' | 'high' | null, requiresHumanReview: boolean) => void
   calcularAssinatura: () => void
   calcularCategoria: () => void
   nextStep: () => void
@@ -34,7 +39,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     verbos: [],
     assinaturaModal: null,
     scores: null,
-    result: null
+    result: null,
+    analiseSemantica: null,
+    ambiguidadeNivel: null,
+    requiresHumanReview: false,
   })
 
   const setProposal = (proposal: Partial<ServiceProposal>) => {
@@ -43,6 +51,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setVerbos = (verbos: VerbAnalysis[]) => {
     setEvaluator(prev => ({ ...prev, verbos }))
+  }
+
+  const setAnaliseSemantica = (analise: AnaliseSemantica | null, ambiguidadeNivel: 'low' | 'medium' | 'high' | null, requiresHumanReview: boolean) => {
+    setEvaluator(prev => ({ ...prev, analiseSemantica: analise, ambiguidadeNivel, requiresHumanReview }))
   }
 
   const calcularAssinatura = () => {
@@ -97,7 +109,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       verbos: [],
       assinaturaModal: null,
       scores: null,
-      result: null
+      result: null,
+      analiseSemantica: null,
+      ambiguidadeNivel: null,
+      requiresHumanReview: false,
     })
   }
 
@@ -106,6 +121,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       evaluator,
       setProposal,
       setVerbos,
+      setAnaliseSemantica,
       calcularAssinatura,
       calcularCategoria,
       nextStep,

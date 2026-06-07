@@ -24,6 +24,32 @@ export interface VerbAnalysis {
   forca: 'forte' | 'fraco'
 }
 
+// Semantic analysis (backend-only, invisible to users)
+export interface VerbSemantico {
+  infinitivo: string
+  tipo: 'deontico' | 'epistemico' | 'dinamico'
+  forca: 'forte' | 'fraco'
+  categoria: 'provisao' | 'suporte' | 'cultura' | 'regulacao'
+  // Semantic details
+  explicito: boolean // true if verb appears literally in text
+  objeto?: string // what the verb acts upon
+  resultado?: string // expected outcome
+  evidencia?: string // text snippet supporting classification
+}
+
+export interface AnaliseSemantica {
+  verbosExplicitos: VerbSemantico[]
+  verbosImplicitos: VerbSemantico[]
+  categoriasIdentificadas: {
+    provisao?: { verbos: string[]; confianca: number }
+    suporte?: { verbos: string[]; confianca: number }
+    cultura?: { verbos: string[]; confianca: number }
+    regulacao?: { verbos: string[]; confianca: number }
+  }
+  ambiguidadeDetectada: boolean
+  observacoes?: string
+}
+
 export interface ModalSignature {
   deontico: { forte: number; fraco: number }
   epistemico: { forte: number; fraco: number }

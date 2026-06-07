@@ -45,6 +45,42 @@ const verbSchema = z.object({
   ),
 })
 
+// Semantic analysis schema (backend-only, for admin review)
+const analiseSemanticaSchema = z.object({
+  verbosExplicitos: z.array(
+    z.object({
+      infinitivo: z.string(),
+      tipo: z.enum(['deontico', 'epistemico', 'dinamico']),
+      forca: z.enum(['forte', 'fraco']),
+      categoria: z.enum(['provisao', 'suporte', 'cultura', 'regulacao']),
+      explicito: z.literal(true),
+      objeto: z.string().optional(),
+      resultado: z.string().optional(),
+      evidencia: z.string().optional(),
+    })
+  ),
+  verbosImplicitos: z.array(
+    z.object({
+      infinitivo: z.string(),
+      tipo: z.enum(['deontico', 'epistemico', 'dinamico']),
+      forca: z.enum(['forte', 'fraco']),
+      categoria: z.enum(['provisao', 'suporte', 'cultura', 'regulacao']),
+      explicito: z.literal(false),
+      objeto: z.string().optional(),
+      resultado: z.string().optional(),
+      evidencia: z.string().optional(),
+    })
+  ),
+  categoriasIdentificadas: z.object({
+    provisao: z.object({ verbos: z.array(z.string()), confianca: z.number() }).optional(),
+    suporte: z.object({ verbos: z.array(z.string()), confianca: z.number() }).optional(),
+    cultura: z.object({ verbos: z.array(z.string()), confianca: z.number() }).optional(),
+    regulacao: z.object({ verbos: z.array(z.string()), confianca: z.number() }).optional(),
+  }),
+  ambiguidadeDetectada: z.boolean(),
+  observacoes: z.string().optional(),
+})
+
 async function loadConfig() {
   try {
     const [row] = await db
@@ -67,7 +103,7 @@ export async function POST(req: Request) {
 
     if (!descricao || typeof descricao !== 'string' || descricao.trim().length < 10) {
       return Response.json(
-        { error: 'Descrição é obrigatória e deve ter ao menos 10 caracteres', verbos: [] },
+        { error: 'Descrição é obrigatória e deve ter ao menos 10 caracteres', verbos: [], analiseSemantica: null, ambiguidadeNivel: 'low', requiresHumanReview: false },
         { status: 400 }
       )
     }
@@ -77,25 +113,54 @@ export async function POST(req: Request) {
     // Inject the actual verb count into the prompt template.
     const resolvedPrompt = systemPrompt.replace(/\{NUM_VERBOS\}/g, String(numVerbos))
 
-    const { object } = await generateObject({
+    // Extract modality-based verbs
+    const { object: modalObject } = await generateObject({
       model: 'openai/gpt-5-mini',
       schema: verbSchema,
       system: resolvedPrompt,
       prompt: `Analise a seguinte descrição de serviço comunitário e mapeie os verbos/ações relevantes com sua classificação modal:\n\n"${descricao}"`,
     })
 
-    const verbos = (object.verbos || []).map((v) => ({
+    const verbos = (modalObject.verbos || []).map((v) => ({
       verbo: v.infinitivo.toLowerCase().trim(),
       infinitivo: v.infinitivo.toLowerCase().trim(),
       tipo: v.tipo,
       forca: v.forca,
     }))
 
-    return Response.json({ verbos, confianca: verbos.length > 0 ? 90 : 0 })
+    // Extract semantic analysis (backend-only for admin review)
+    const { object: semanticObject } = await generateObject({
+      model: 'openai/gpt-5-mini',
+      schema: analiseSemanticaSchema,
+      system: `Você é um especialista em análise semântica e interpretação de verbos em contextos de políticas públicas.
+      
+Analise a descrição do serviço e identifique:
+1. Verbos EXPLÍCITOS: ações literalmente mencionadas no texto.
+2. Verbos IMPLÍCITOS: ações inferidas a partir de substantivos ou contexto (ex: "capacitação" → "capacitar").
+3. Para cada verbo, determine a categoria funcional (provisão/suporte/cultura/regulação).
+4. Extraia objeto (o quê), resultado (para quê) e evidência (trecho do texto).
+5. Detecte se há ambiguidade (múltiplas categorias viáveis com scores próximos).`,
+      prompt: `Descrição do serviço:\n\n"${descricao}"\n\nFornça a resposta em JSON válido.`,
+    })
+
+    // Determine ambiguity level based on semantic analysis
+    const hasMultipleCategories = Object.values(semanticObject.categoriasIdentificadas || {}).filter(c => c).length > 1
+    const ambiguidadeNivel = semanticObject.ambiguidadeDetectada ? (hasMultipleCategories ? 'high' : 'medium') : 'low'
+    
+    // Flag for review if ambiguity is detected or confidence is mixed
+    const requiresHumanReview = semanticObject.ambiguidadeDetectada || ambiguidadeNivel === 'high'
+
+    return Response.json({
+      verbos,
+      confianca: verbos.length > 0 ? 90 : 0,
+      analiseSemantica: semanticObject,
+      ambiguidadeNivel,
+      requiresHumanReview,
+    })
   } catch (error) {
     console.error('[v0] Erro na extração de verbos:', error)
     return Response.json(
-      { error: 'Erro ao processar extração', verbos: [] },
+      { error: 'Erro ao processar extração', verbos: [], analiseSemantica: null, ambiguidadeNivel: 'low', requiresHumanReview: false },
       { status: 500 }
     )
   }

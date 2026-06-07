@@ -12,7 +12,7 @@ import { CheckCircle, AlertTriangle, FileText, RefreshCw } from "lucide-react"
 export function Step5Resumo() {
   const router = useRouter()
   const { evaluator, resetEvaluator } = useApp()
-  const { proposal, result, verbos, assinaturaModal, scores } = evaluator
+  const { proposal, result, verbos, assinaturaModal, scores, analiseSemantica, ambiguidadeNivel, requiresHumanReview } = evaluator
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle")
   const savedRef = useRef(false)
 
@@ -29,10 +29,14 @@ export function Step5Resumo() {
       assinaturaModal,
       verbos,
       alertaGovernanca: result.alertaGovernanca ?? null,
+      // Backend-only semantic analysis
+      analiseSemantica: analiseSemantica ?? null,
+      ambiguidadeNivel: ambiguidadeNivel ?? null,
+      requiresHumanReview: requiresHumanReview ?? false,
     })
       .then(() => setSaveState("saved"))
       .catch(() => setSaveState("error"))
-  }, [result, proposal, scores, assinaturaModal, verbos])
+  }, [result, proposal, scores, assinaturaModal, verbos, analiseSemantica, ambiguidadeNivel, requiresHumanReview])
 
   const handleNovaAvaliacao = () => {
     resetEvaluator()

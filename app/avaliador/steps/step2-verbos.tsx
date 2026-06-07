@@ -27,7 +27,7 @@ const TODOS_VERBOS = [
 ]
 
 export function Step2Verbos() {
-  const { evaluator, setVerbos, nextStep } = useApp()
+  const { evaluator, setVerbos, setAnaliseSemantica, nextStep } = useApp()
   const [verbosIdentificados, setVerbosIdentificados] = useState<VerbAnalysis[]>(evaluator.verbos)
   const [novoVerbo, setNovoVerbo] = useState("")
   const [novoTipo, setNovoTipo] = useState<'deontico' | 'epistemico' | 'dinamico'>('dinamico')
@@ -65,11 +65,18 @@ export function Step2Verbos() {
         throw new Error('Erro ao extrair verbos')
       }
 
-      const data = await response.json() as { verbos?: ApiVerb[] }
+      const data = await response.json() as { 
+        verbos?: ApiVerb[]
+        analiseSemantica?: any
+        ambiguidadeNivel?: 'low' | 'medium' | 'high'
+        requiresHumanReview?: boolean
+      }
 
       if (!data.verbos || data.verbos.length === 0) {
         setError('A IA não identificou verbos nesta descrição. Tente detalhar melhor o serviço ou adicione verbos manualmente.')
         setVerbosIdentificados([])
+        // Still store semantic analysis even if no verbs were extracted
+        setAnaliseSemantica(data.analiseSemantica ?? null, data.ambiguidadeNivel ?? 'low', data.requiresHumanReview ?? false)
         return
       }
 
@@ -87,6 +94,8 @@ export function Step2Verbos() {
       })
 
       setVerbosIdentificados(novosVerbos)
+      // Store semantic analysis silently (backend-only, not shown to user)
+      setAnaliseSemantica(data.analiseSemantica ?? null, data.ambiguidadeNivel ?? 'low', data.requiresHumanReview ?? false)
     } catch (err) {
       setError('Falha ao extrair verbos com IA. Tente adicionar manualmente ou recarregue.')
       console.error('Erro na extração:', err)
