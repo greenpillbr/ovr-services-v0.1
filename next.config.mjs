@@ -9,12 +9,15 @@ const nextConfig = {
   },
   serverExternalPackages: ["better-auth", "kysely", "pg", "nanostores"],
   webpack(config) {
-    // Stub optional/peer deps that wagmi/connectors barrel re-exports but we don't use.
-    // Without this, webpack fails the build on "porto/internal" and "accounts".
+    // The `wagmi/connectors` barrel statically re-exports every connector,
+    // including optional ones we don't use (Porto, MetaMask SDK / Base account).
+    // Their peer packages aren't installed, so stub them to silence
+    // "Module not found" warnings. We only use injected/coinbase/walletConnect.
     config.resolve.alias = {
       ...config.resolve.alias,
+      porto: false,
       "porto/internal": false,
-      "accounts": false,
+      "@metamask/connect-evm": false,
     }
     return config
   },
