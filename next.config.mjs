@@ -17,6 +17,7 @@ const nextConfig = {
       ...config.resolve.alias,
       porto: false,
       "porto/internal": false,
+      accounts: false,
       "@metamask/connect-evm": false,
     }
     return config
