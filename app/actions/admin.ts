@@ -3,7 +3,7 @@
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { user as userTable, avaliacao } from "@/lib/db/schema"
-import { desc, eq } from "drizzle-orm"
+import { count, desc, eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { ADMIN_EMAIL } from "@/lib/constants"
@@ -112,4 +112,10 @@ export async function avaliacoesDoUsuario(userId: string) {
     .from(avaliacao)
     .where(eq(avaliacao.userId, userId))
     .orderBy(desc(avaliacao.createdAt))
+}
+
+export async function contarAvaliacoes() {
+  await requireAdminUser()
+  const [row] = await db.select({ total: count() }).from(avaliacao)
+  return row?.total ?? 0
 }
