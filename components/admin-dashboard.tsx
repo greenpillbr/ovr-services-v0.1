@@ -9,6 +9,7 @@ import {
   definirBanimento,
   removerUsuario,
   avaliacoesDoUsuario,
+  saveLlmConfig,
 } from "@/app/actions/admin"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
@@ -30,6 +31,10 @@ import {
   BarChart2,
   LogOut,
   ArrowUpDown,
+  Cpu,
+  Save,
+  RotateCcw,
+  CheckCircle,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -595,20 +600,197 @@ function AvaliacoesTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
   )
 }
 
+// ─── LLM Tab ─────────────────────────────────────────────────────────────────
+
+interface LlmConfigData {
+  id: string
+  systemPrompt: string
+  numVerbos: number
+  updatedAt: Date | string
+  updatedBy: string | null
+}
+
+function LlmTab({ config }: { config: LlmConfigData }) {
+  const [prompt, setPrompt] = useState(config.systemPrompt)
+  const [numVerbos, setNumVerbos] = useState(String(config.numVerbos))
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [fieldError, setFieldError] = useState<{ prompt?: string; numVerbos?: string }>({})
+
+  const isDirty =
+    prompt !== config.systemPrompt || numVerbos !== String(config.numVerbos)
+
+  const validate = () => {
+    const errors: typeof fieldError = {}
+    if (!prompt || prompt.trim().length < 20) {
+      errors.prompt = "O prompt deve ter ao menos 20 caracteres."
+    }
+    const n = Number(numVerbos)
+    if (!numVerbos || isNaN(n) || !Number.isInteger(n) || n < 1 || n > 50) {
+      errors.numVerbos = "Deve ser um número inteiro entre 1 e 50."
+    }
+    setFieldError(errors)
+    return Object.keys(errors).length === 0
+  }
+
+  const handleSave = async () => {
+    if (!validate()) return
+    setSaving(true)
+    try {
+      await saveLlmConfig(prompt.trim(), Number(numVerbos))
+      setSaved(true)
+      setTimeout(() => setSaved(false), 3000)
+    } catch (e) {
+      setFieldError({ prompt: e instanceof Error ? e.message : "Erro ao salvar." })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleReset = () => {
+    setPrompt(config.systemPrompt)
+    setNumVerbos(String(config.numVerbos))
+    setFieldError({})
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Header row */}
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h2 className="font-semibold text-gray-800 text-base">Parâmetros do LLM</h2>
+          <p className="text-sm text-gray-500 mt-0.5">
+            Configurações usadas pelo modelo na extração de verbos. Alterações são aplicadas imediatamente nas próximas avaliações.
+          </p>
+        </div>
+        {config.updatedAt && (
+          <p className="text-xs text-gray-400 shrink-0">
+            Última atualização: {new Date(config.updatedAt).toLocaleString("pt-BR")}
+          </p>
+        )}
+      </div>
+
+      {/* Verb count */}
+      <NeumorphicCard>
+        <div className="space-y-2">
+          <label className="block text-sm font-semibold text-gray-700">
+            Número máximo de verbos
+          </label>
+          <p className="text-xs text-gray-400 leading-relaxed">
+            Quantidade ideal de verbos que o modelo deve extrair por avaliação. O prompt usa o placeholder{" "}
+            <code className="bg-gray-100 text-gray-600 rounded px-1 py-0.5 text-[11px]">{"{NUM_VERBOS}"}</code> para injetar este valor.
+          </p>
+          <input
+            type="number"
+            min={1}
+            max={50}
+            value={numVerbos}
+            onChange={(e) => {
+              setNumVerbos(e.target.value)
+              setFieldError((p) => ({ ...p, numVerbos: undefined }))
+              setSaved(false)
+            }}
+            className={`w-32 px-4 py-2.5 rounded-2xl text-sm text-gray-800 bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] outline-none focus:ring-2 ${fieldError.numVerbos ? "ring-2 ring-red-400" : "focus:ring-[#2d5a27]/20"}`}
+          />
+          {fieldError.numVerbos && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              {fieldError.numVerbos}
+            </p>
+          )}
+        </div>
+      </NeumorphicCard>
+
+      {/* System prompt */}
+      <NeumorphicCard>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="block text-sm font-semibold text-gray-700">
+              Prompt do sistema
+            </label>
+            <span className={`text-xs ${prompt.length < 20 ? "text-red-400" : "text-gray-400"}`}>
+              {prompt.length} caracteres
+            </span>
+          </div>
+          <p className="text-xs text-gray-400 leading-relaxed">
+            Instruções enviadas ao modelo antes da descrição do serviço. Use{" "}
+            <code className="bg-gray-100 text-gray-600 rounded px-1 py-0.5 text-[11px]">{"{NUM_VERBOS}"}</code>{" "}
+            para injetar o número configurado acima.
+          </p>
+          <textarea
+            value={prompt}
+            onChange={(e) => {
+              setPrompt(e.target.value)
+              setFieldError((p) => ({ ...p, prompt: undefined }))
+              setSaved(false)
+            }}
+            rows={18}
+            className={`w-full px-4 py-3 rounded-2xl text-sm text-gray-800 font-mono bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] outline-none resize-y focus:ring-2 leading-relaxed ${fieldError.prompt ? "ring-2 ring-red-400" : "focus:ring-[#2d5a27]/20"}`}
+          />
+          {fieldError.prompt && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              {fieldError.prompt}
+            </p>
+          )}
+        </div>
+      </NeumorphicCard>
+
+      {/* Actions */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <NeumorphicButton
+          onClick={handleSave}
+          disabled={saving || !isDirty}
+          className="flex items-center gap-2"
+        >
+          {saving ? (
+            <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+          ) : saved ? (
+            <CheckCircle className="w-4 h-4" />
+          ) : (
+            <Save className="w-4 h-4" />
+          )}
+          {saved ? "Salvo!" : saving ? "Salvando..." : "Salvar alterações"}
+        </NeumorphicButton>
+
+        {isDirty && !saving && (
+          <NeumorphicButton variant="secondary" onClick={handleReset} className="flex items-center gap-2">
+            <RotateCcw className="w-4 h-4" />
+            Descartar
+          </NeumorphicButton>
+        )}
+
+        {saved && (
+          <motion.span
+            initial={{ opacity: 0, x: -4 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0 }}
+            className="text-sm text-[#2d5a27] font-medium"
+          >
+            Configuracoes aplicadas com sucesso.
+          </motion.span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-type Tab = "usuarios" | "avaliacoes" | "verbos"
+type Tab = "usuarios" | "avaliacoes" | "verbos" | "llm"
 
 export function AdminDashboard({
   usuarios,
   currentUserId,
   totalAvaliacoes,
   todasAvaliacoes,
+  llmConfig,
 }: {
   usuarios: Usuario[]
   currentUserId: string
   totalAvaliacoes: number
   todasAvaliacoes: AvaliacaoRow[]
+  llmConfig: LlmConfigData
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -708,6 +890,7 @@ export function AdminDashboard({
     { key: "usuarios", label: "Usuários", icon: <Users className="w-4 h-4" /> },
     { key: "avaliacoes", label: "Avaliações", icon: <ClipboardList className="w-4 h-4" /> },
     { key: "verbos", label: "Verbos", icon: <BookOpen className="w-4 h-4" /> },
+    { key: "llm", label: "LLM", icon: <Cpu className="w-4 h-4" /> },
   ]
 
   return (
@@ -899,6 +1082,10 @@ export function AdminDashboard({
 
             {activeTab === "verbos" && (
               <VerbosTab avaliacoes={todasAvaliacoes} />
+            )}
+
+            {activeTab === "llm" && (
+              <LlmTab config={llmConfig} />
             )}
           </motion.div>
         </AnimatePresence>

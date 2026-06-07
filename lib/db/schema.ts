@@ -72,6 +72,17 @@ export const walletAddress = pgTable("walletAddress", {
   createdAt: timestamp("createdAt").notNull(),
 })
 
+// Singleton row (id = 'default') storing editable LLM parameters for the admin panel.
+export const llmConfig = pgTable("llmConfig", {
+  id: text("id").primaryKey().default("default"),
+  systemPrompt: text("systemPrompt").notNull(),
+  numVerbos: integer("numVerbos").notNull().default(12),
+  updatedAt: timestamp("updatedAt")
+    .$defaultFn(() => new Date())
+    .notNull(),
+  updatedBy: text("updatedBy"),
+})
+
 export const avaliacao = pgTable("avaliacao", {
   id: text("id").primaryKey(),
   userId: text("userId")

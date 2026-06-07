@@ -2,7 +2,7 @@
 
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
-import { user as userTable, avaliacao } from "@/lib/db/schema"
+import { user as userTable, avaliacao, llmConfig } from "@/lib/db/schema"
 import { count, desc, eq } from "drizzle-orm"
 import { headers } from "next/headers"
 import { revalidatePath } from "next/cache"
@@ -118,6 +118,74 @@ export async function contarAvaliacoes() {
   await requireAdminUser()
   const [row] = await db.select({ total: count() }).from(avaliacao)
   return row?.total ?? 0
+}
+
+// ── LLM Config ───────────────────────────────────────────────────────────────
+
+const DEFAULT_SYSTEM_PROMPT = `Você é um especialista em análise linguística modal e em avaliação de serviços comunitários da GPBRV.
+
+Sua tarefa é analisar a descrição de um serviço e mapear TODAS as AÇÕES e VERBOS relevantes, classificando cada um segundo a teoria da modalidade:
+
+1. DEÔNTICO (obrigação, permissão, dever): ações que impõem, obrigam, autorizam ou permitem.
+   - Forte: dever, obrigar, exigir, impor, determinar, ordenar, garantir, assegurar.
+   - Fraco: poder, permitir, autorizar, facultar, deixar, consentir.
+
+2. EPISTÊMICO (conhecimento, crença, avaliação): ações ligadas a saber, compreender, avaliar, ensinar conhecimento.
+   - Forte: saber, conhecer, compreender, ensinar, capacitar, formar, demonstrar.
+   - Fraco: acreditar, supor, imaginar, estimar, introduzir, apresentar, sensibilizar.
+
+3. DINÂMICO (capacidade, ação concreta): ações de realização, produção, execução prática.
+   - Forte: realizar, executar, implementar, construir, criar, produzir, oferecer, desenvolver.
+   - Fraco: tentar, buscar, procurar, apoiar, auxiliar, participar, colaborar.
+
+REGRAS IMPORTANTES:
+- Extraia verbos EXPLÍCITOS (já presentes no texto) E IMPLÍCITOS (a ação descrita, mesmo que escrita como substantivo).
+- Sempre converta para o infinitivo, em minúsculas.
+- Não repita verbos.
+- Mapeie o máximo de ações relevantes possível (idealmente 4 a {NUM_VERBOS} verbos).
+- Classifique o tipo e a força conforme o SENTIDO da ação no contexto do serviço.`
+
+export async function getLlmConfig() {
+  await requireAdminUser()
+  const [row] = await db
+    .select()
+    .from(llmConfig)
+    .where(eq(llmConfig.id, "default"))
+    .limit(1)
+  return row ?? { id: "default", systemPrompt: DEFAULT_SYSTEM_PROMPT, numVerbos: 12, updatedAt: new Date(), updatedBy: null }
+}
+
+export async function saveLlmConfig(systemPrompt: string, numVerbos: number) {
+  const current = await requireAdminUser()
+
+  if (!systemPrompt || systemPrompt.trim().length < 20) {
+    throw new Error("O prompt deve ter ao menos 20 caracteres.")
+  }
+  if (!Number.isInteger(numVerbos) || numVerbos < 1 || numVerbos > 50) {
+    throw new Error("Número de verbos deve ser um inteiro entre 1 e 50.")
+  }
+
+  const existing = await db
+    .select({ id: llmConfig.id })
+    .from(llmConfig)
+    .where(eq(llmConfig.id, "default"))
+    .limit(1)
+
+  if (existing.length > 0) {
+    await db
+      .update(llmConfig)
+      .set({ systemPrompt: systemPrompt.trim(), numVerbos, updatedAt: new Date(), updatedBy: current.id })
+      .where(eq(llmConfig.id, "default"))
+  } else {
+    await db.insert(llmConfig).values({
+      id: "default",
+      systemPrompt: systemPrompt.trim(),
+      numVerbos,
+      updatedAt: new Date(),
+      updatedBy: current.id,
+    })
+  }
+  revalidatePath("/admin")
 }
 
 // Fetch all evaluations across all users for the admin corpus view.
