@@ -126,47 +126,69 @@ export async function POST(req: Request) {
     // Inject the actual verb count into the prompt template.
     const resolvedPrompt = systemPrompt.replace(/\{NUM_VERBOS\}/g, String(numVerbos))
 
-    // Extract modality-based verbs
-    const { object: modalObject } = await generateObject({
-      model: 'openai/gpt-5-mini',
-      schema: verbSchema,
-      system: resolvedPrompt,
-      prompt: `Analise a seguinte descrição de serviço comunitário e mapeie os verbos/ações relevantes com sua classificação modal:\n\n"${descricao}"`,
-    })
+    // Run both calls in parallel — semantic failure must never block verb extraction
+    const [modalResult, semanticResult] = await Promise.allSettled([
+      generateObject({
+        model: 'openai/gpt-4o-mini',
+        schema: verbSchema,
+        system: resolvedPrompt,
+        prompt: `Analise a seguinte descrição de serviço comunitário e mapeie os verbos/ações relevantes com sua classificação modal:\n\n"${descricao}"`,
+      }),
+      generateObject({
+        model: 'openai/gpt-4o-mini',
+        schema: analiseSemanticaSchema,
+        system: `Você é um especialista em análise semântica e interpretação de verbos em contextos de políticas públicas.
 
-    const verbos = (modalObject.verbos || []).map((v) => ({
-      verbo: v.infinitivo.toLowerCase().trim(),
-      infinitivo: v.infinitivo.toLowerCase().trim(),
-      tipo: v.tipo,
-      forca: v.forca,
-    }))
-
-    // Extract semantic analysis (backend-only for admin review)
-    const { object: semanticObject } = await generateObject({
-      model: 'openai/gpt-5-mini',
-      schema: analiseSemanticaSchema,
-      system: `Você é um especialista em análise semântica e interpretação de verbos em contextos de políticas públicas.
-      
 Analise a descrição do serviço e identifique:
 1. Verbos EXPLÍCITOS: ações literalmente mencionadas no texto.
 2. Verbos IMPLÍCITOS: ações inferidas a partir de substantivos ou contexto (ex: "capacitação" → "capacitar").
 3. Para cada verbo, determine a categoria funcional (provisão/suporte/cultura/regulação).
 4. Extraia objeto (o quê), resultado (para quê) e evidência (trecho do texto).
 5. Detecte se há ambiguidade (múltiplas categorias viáveis com scores próximos).`,
-      prompt: `Descrição do serviço:\n\n"${descricao}"\n\nFornça a resposta em JSON válido.`,
-    })
+        prompt: `Descrição do serviço:\n\n"${descricao}"`,
+      }),
+    ])
 
-    // Determine ambiguity level based on semantic analysis
-    const hasMultipleCategories = Object.values(semanticObject.categoriasIdentificadas || {}).filter(c => c).length > 1
-    const ambiguidadeNivel = semanticObject.ambiguidadeDetectada ? (hasMultipleCategories ? 'high' : 'medium') : 'low'
-    
-    // Flag for review if ambiguity is detected or confidence is mixed
-    const requiresHumanReview = semanticObject.ambiguidadeDetectada || ambiguidadeNivel === 'high'
+    // Verb extraction is the critical path — surface error if it failed
+    if (modalResult.status === 'rejected') {
+      console.error('[v0] Falha na extração de verbos:', modalResult.reason)
+      return Response.json(
+        { error: 'Erro ao extrair verbos', verbos: [], analiseSemantica: null, ambiguidadeNivel: 'low', requiresHumanReview: false },
+        { status: 500 }
+      )
+    }
+
+    const verbos = (modalResult.value.object.verbos || []).map((v) => ({
+      verbo: v.infinitivo.toLowerCase().trim(),
+      infinitivo: v.infinitivo.toLowerCase().trim(),
+      tipo: v.tipo,
+      forca: v.forca,
+    }))
+
+    // Semantic analysis is optional — degrade gracefully if it failed
+    let analiseSemantica = null
+    let ambiguidadeNivel: 'low' | 'medium' | 'high' = 'low'
+    let requiresHumanReview = false
+
+    if (semanticResult.status === 'fulfilled') {
+      const semanticObject = semanticResult.value.object
+      const hasMultipleCategories =
+        Object.values(semanticObject.categoriasIdentificadas || {}).filter(Boolean).length > 1
+      ambiguidadeNivel = semanticObject.ambiguidadeDetectada
+        ? hasMultipleCategories
+          ? 'high'
+          : 'medium'
+        : 'low'
+      requiresHumanReview = semanticObject.ambiguidadeDetectada || ambiguidadeNivel === 'high'
+      analiseSemantica = semanticObject
+    } else {
+      console.error('[v0] Falha na análise semântica (degradando graciosamente):', semanticResult.reason)
+    }
 
     return Response.json({
       verbos,
       confianca: verbos.length > 0 ? 90 : 0,
-      analiseSemantica: semanticObject,
+      analiseSemantica,
       ambiguidadeNivel,
       requiresHumanReview,
     })
