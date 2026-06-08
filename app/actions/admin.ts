@@ -213,6 +213,16 @@ export async function listarTodasAvaliacoes() {
   return rows
 }
 
+// Flag a single evaluation for human review from the admin panel
+export async function marcarParaRevisao(avaliacaoId: string) {
+  await requireAdminUser()
+  await db
+    .update(avaliacao)
+    .set({ requiresHumanReview: true, ambiguidadeNivel: "high" })
+    .where(eq(avaliacao.id, avaliacaoId))
+  revalidatePath("/admin")
+}
+
 // Fetch evaluations flagged for human review due to semantic ambiguity
 export async function listarAvaliacoesParaRevisao() {
   await requireAdminUser()

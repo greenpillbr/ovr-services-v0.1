@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition, useMemo } from "react"
+import { useState, useTransition, useMemo, useRef, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { motion, AnimatePresence } from "framer-motion"
 import { authClient } from "@/lib/auth-client"
@@ -10,6 +10,7 @@ import {
   removerUsuario,
   avaliacoesDoUsuario,
   saveLlmConfig,
+  marcarParaRevisao,
 } from "@/app/actions/admin"
 import { NeumorphicCard } from "@/components/neumorphic-card"
 import { NeumorphicButton } from "@/components/neumorphic-button"
@@ -36,6 +37,7 @@ import {
   RotateCcw,
   CheckCircle,
   Eye,
+  MoreHorizontal,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -115,17 +117,84 @@ function fmtData(d: Date | string) {
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
+/** Overflow "..." menu for a single evaluation row */
+function AvaliacaoOverflowMenu({
+  avaliacaoId,
+  onAction,
+}: {
+  avaliacaoId: string
+  onAction?: (id: string, action: "revisao") => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, startTransition] = useTransition()
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Close on outside click
+  useEffect(() => {
+    if (!open) return
+    function handler(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener("mousedown", handler)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [open])
+
+  function handleMarcarRevisao() {
+    setOpen(false)
+    startTransition(async () => {
+      await marcarParaRevisao(avaliacaoId)
+      onAction?.(avaliacaoId, "revisao")
+    })
+  }
+
+  return (
+    <div ref={ref} className="relative shrink-0">
+      <button
+        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o) }}
+        disabled={pending}
+        aria-label="Mais ações"
+        className="w-7 h-7 flex items-center justify-center rounded-full bg-[#f0f3fa] shadow-[3px_3px_6px_#d1d9e6,-3px_-3px_6px_#ffffff] text-gray-500 hover:text-gray-700 active:shadow-[inset_2px_2px_4px_#d1d9e6,inset_-2px_-2px_4px_#ffffff] transition"
+      >
+        <MoreHorizontal className="w-4 h-4" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.92, y: -4 }}
+            transition={{ duration: 0.12 }}
+            className="absolute right-0 top-8 z-50 min-w-[180px] bg-[#f0f3fa] rounded-2xl shadow-[8px_8px_20px_#d1d9e6,-8px_-8px_20px_#ffffff] py-1.5 border border-white/60"
+          >
+            <button
+              onClick={handleMarcarRevisao}
+              disabled={pending}
+              className="w-full text-left px-4 py-2.5 text-sm text-gray-700 flex items-center gap-2.5 hover:bg-white/60 transition rounded-xl mx-auto"
+            >
+              <Eye className="w-4 h-4 text-amber-500 shrink-0" />
+              Colocar em revisão
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 /** Expandable row shared between the user-modal and global Avaliações tab */
 function AvaliacaoItem({
   a,
   expanded,
   onToggle,
   showUser = false,
+  onAction,
 }: {
   a: AvaliacaoRow
   expanded: boolean
   onToggle: () => void
   showUser?: boolean
+  onAction?: (id: string, action: "revisao") => void
 }) {
   const catColor = CATEGORIA_COLOR[a.categoriaPrincipal] ?? "bg-gray-500 text-white"
   const verbos = Array.isArray(a.verbos) ? (a.verbos as VerbRow[]) : []
@@ -134,11 +203,12 @@ function AvaliacaoItem({
 
   return (
     <div className="rounded-2xl bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] overflow-hidden">
-      <button
-        onClick={onToggle}
-        className="w-full text-left px-4 py-3 flex items-start justify-between gap-3"
-      >
-        <div className="min-w-0 flex-1">
+      <div className="px-4 py-3 flex items-start gap-3">
+        {/* Clickable expand area */}
+        <button
+          onClick={onToggle}
+          className="min-w-0 flex-1 text-left"
+        >
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium text-gray-800 text-sm truncate">{a.nomeServico}</span>
             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${catColor}`}>
@@ -152,11 +222,17 @@ function AvaliacaoItem({
             {fmtData(a.createdAt)}
             {showUser && a.userName ? ` · ${a.userName}` : ""}
           </p>
+        </button>
+        {/* Right controls */}
+        <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+          {onAction && (
+            <AvaliacaoOverflowMenu avaliacaoId={a.id} onAction={onAction} />
+          )}
+          <button onClick={onToggle} className="text-gray-400 hover:text-gray-600 transition">
+            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
         </div>
-        <div className="shrink-0 text-gray-400 mt-1">
-          {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        </div>
-      </button>
+      </div>
 
       <AnimatePresence>
         {expanded && (
@@ -477,6 +553,14 @@ function AvaliacoesTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
   const [filterAlert, setFilterAlert] = useState(false)
   const [sortBy, setSortBy] = useState<"date" | "nome" | "cat">("date")
   const [expanded, setExpanded] = useState<string | null>(null)
+  // Local set of IDs that have been flagged for review in this session
+  const [flaggedIds, setFlaggedIds] = useState<Set<string>>(new Set())
+
+  function handleAction(id: string, action: "revisao") {
+    if (action === "revisao") {
+      setFlaggedIds((prev) => new Set(prev).add(id))
+    }
+  }
 
   const categorias = useMemo(() => {
     const s = new Set<string>()
@@ -587,13 +671,21 @@ function AvaliacoesTab({ avaliacoes }: { avaliacoes: AvaliacaoRow[] }) {
       ) : (
         <div className="space-y-2">
           {filtered.map((a) => (
-            <AvaliacaoItem
-              key={a.id}
-              a={a}
-              expanded={expanded === a.id}
-              onToggle={() => setExpanded(expanded === a.id ? null : a.id)}
-              showUser
-            />
+            <div key={a.id} className="relative">
+              <AvaliacaoItem
+                a={a}
+                expanded={expanded === a.id}
+                onToggle={() => setExpanded(expanded === a.id ? null : a.id)}
+                showUser
+                onAction={handleAction}
+              />
+              {flaggedIds.has(a.id) && (
+                <div className="absolute top-3 left-3 flex items-center gap-1 bg-amber-100 text-amber-700 text-[10px] font-semibold px-2 py-0.5 rounded-full pointer-events-none">
+                  <Eye className="w-3 h-3" />
+                  Em revisão
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}
