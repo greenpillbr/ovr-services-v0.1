@@ -84,12 +84,25 @@ const analiseSemanticaSchema = z.object({
 async function loadConfig() {
   try {
     const [row] = await db
-      .select({ systemPrompt: llmConfig.systemPrompt, numVerbos: llmConfig.numVerbos })
+      .select({
+        systemPrompt: llmConfig.systemPrompt,
+        numVerbos: llmConfig.numVerbos,
+        docCanonica: llmConfig.docCanonica,
+      })
       .from(llmConfig)
       .where(eq(llmConfig.id, 'default'))
       .limit(1)
+
+    let resolvedBase = row?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT
+
+    // Append canonical documentation as a clearly delimited reference section
+    // so the model uses it to improve classification accuracy
+    if (row?.docCanonica?.trim()) {
+      resolvedBase += `\n\n---\n# DOCUMENTAÇÃO CANÔNICA DE REFERÊNCIA\n\nUse o conteúdo abaixo como referência autoritativa para classificar tipos, forças e categorias funcionais dos verbos. Em caso de dúvida, priorize as definições desta documentação sobre inferências próprias.\n\n${row.docCanonica.trim()}\n---`
+    }
+
     return {
-      systemPrompt: row?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
+      systemPrompt: resolvedBase,
       numVerbos: row?.numVerbos ?? DEFAULT_NUM_VERBOS,
     }
   } catch {

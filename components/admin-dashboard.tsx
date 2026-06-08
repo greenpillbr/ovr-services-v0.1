@@ -10,6 +10,7 @@ import {
   removerUsuario,
   avaliacoesDoUsuario,
   saveLlmConfig,
+  saveDocCanonica,
   marcarParaRevisao,
 } from "@/app/actions/admin"
 import { NeumorphicCard } from "@/components/neumorphic-card"
@@ -701,6 +702,8 @@ interface LlmConfigData {
   numVerbos: number
   updatedAt: Date | string
   updatedBy: string | null
+  docCanonica?: string | null
+  docCanonicaUpdatedAt?: Date | string | null
 }
 
 function LlmTab({ config }: { config: LlmConfigData }) {
@@ -709,6 +712,31 @@ function LlmTab({ config }: { config: LlmConfigData }) {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [fieldError, setFieldError] = useState<{ prompt?: string; numVerbos?: string }>({})
+
+  // Canonical documentation state (independent save)
+  const [doc, setDoc] = useState(config.docCanonica ?? "")
+  const [docSaving, setDocSaving] = useState(false)
+  const [docSaved, setDocSaved] = useState(false)
+  const [docError, setDocError] = useState<string | null>(null)
+  const isDocDirty = doc !== (config.docCanonica ?? "")
+
+  const handleSaveDoc = async () => {
+    setDocError(null)
+    if (doc.trim().length > 0 && doc.trim().length < 10) {
+      setDocError("A documentação deve ter ao menos 10 caracteres.")
+      return
+    }
+    setDocSaving(true)
+    try {
+      await saveDocCanonica(doc.trim() || null)
+      setDocSaved(true)
+      setTimeout(() => setDocSaved(false), 3000)
+    } catch (e) {
+      setDocError(e instanceof Error ? e.message : "Erro ao salvar.")
+    } finally {
+      setDocSaving(false)
+    }
+  }
 
   const isDirty =
     prompt !== config.systemPrompt || numVerbos !== String(config.numVerbos)
@@ -762,6 +790,75 @@ function LlmTab({ config }: { config: LlmConfigData }) {
           </p>
         )}
       </div>
+
+      {/* Canonical documentation */}
+      <NeumorphicCard>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <label className="block text-sm font-semibold text-gray-700">
+                Documentação canônica
+              </label>
+              <p className="text-xs text-gray-400 leading-relaxed mt-0.5">
+                Referência autoritativa injetada em cada chamada ao LLM. O modelo usa este conteúdo para melhorar a precisão de classificação de verbos e categorias. Pode ser substituída ou atualizada a qualquer momento.
+              </p>
+            </div>
+            {config.docCanonicaUpdatedAt && (
+              <span className="text-[11px] text-gray-400 shrink-0">
+                Atualizada em {new Date(config.docCanonicaUpdatedAt).toLocaleString("pt-BR")}
+              </span>
+            )}
+          </div>
+          <textarea
+            value={doc}
+            onChange={(e) => { setDoc(e.target.value); setDocError(null); setDocSaved(false) }}
+            rows={10}
+            placeholder="Cole aqui a documentação canônica (definições, exemplos de verbos, regras de classificação, etc.)..."
+            className={`w-full px-4 py-3 rounded-2xl text-sm text-gray-800 font-mono bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] outline-none resize-y focus:ring-2 leading-relaxed placeholder:text-gray-400 ${docError ? "ring-2 ring-red-400" : "focus:ring-[#2d5a27]/20"}`}
+          />
+          {docError && (
+            <p className="text-xs text-red-500 flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
+              {docError}
+            </p>
+          )}
+          <div className="flex items-center gap-3 flex-wrap pt-1">
+            <NeumorphicButton
+              onClick={handleSaveDoc}
+              disabled={docSaving || !isDocDirty}
+              className="flex items-center gap-2"
+            >
+              {docSaving ? (
+                <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+              ) : docSaved ? (
+                <CheckCircle className="w-4 h-4" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              {docSaved ? "Salvo!" : docSaving ? "Salvando..." : "Salvar documentação"}
+            </NeumorphicButton>
+            {isDocDirty && !docSaving && (
+              <NeumorphicButton
+                variant="secondary"
+                onClick={() => { setDoc(config.docCanonica ?? ""); setDocError(null) }}
+                className="flex items-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Descartar
+              </NeumorphicButton>
+            )}
+            {docSaved && (
+              <motion.span
+                initial={{ opacity: 0, x: -4 }}
+                animate={{ opacity: 1, x: 0 }}
+                className="text-sm text-[#2d5a27] font-medium"
+              >
+                Documentação aplicada com sucesso.
+              </motion.span>
+            )}
+          </div>
+        </div>
+      </NeumorphicCard>
 
       {/* Verb count */}
       <NeumorphicCard>

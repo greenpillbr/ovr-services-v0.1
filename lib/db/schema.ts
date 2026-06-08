@@ -81,6 +81,9 @@ export const llmConfig = pgTable("llmConfig", {
     .$defaultFn(() => new Date())
     .notNull(),
   updatedBy: text("updatedBy"),
+  // Canonical documentation injected into every LLM call
+  docCanonica: text("docCanonica"),
+  docCanonicaUpdatedAt: timestamp("docCanonicaUpdatedAt"),
 })
 
 export const avaliacao = pgTable("avaliacao", {

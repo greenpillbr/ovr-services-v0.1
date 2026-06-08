@@ -152,7 +152,51 @@ export async function getLlmConfig() {
     .from(llmConfig)
     .where(eq(llmConfig.id, "default"))
     .limit(1)
-  return row ?? { id: "default", systemPrompt: DEFAULT_SYSTEM_PROMPT, numVerbos: 12, updatedAt: new Date(), updatedBy: null }
+  return row ?? {
+    id: "default",
+    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    numVerbos: 12,
+    updatedAt: new Date(),
+    updatedBy: null,
+    docCanonica: null,
+    docCanonicaUpdatedAt: null,
+  }
+}
+
+export async function saveDocCanonica(doc: string | null) {
+  const current = await requireAdminUser()
+
+  const trimmed = doc?.trim() ?? null
+  if (trimmed && trimmed.length < 10) {
+    throw new Error("A documentação deve ter ao menos 10 caracteres.")
+  }
+
+  const existing = await db
+    .select({ id: llmConfig.id })
+    .from(llmConfig)
+    .where(eq(llmConfig.id, "default"))
+    .limit(1)
+
+  const now = new Date()
+
+  if (existing.length > 0) {
+    await db
+      .update(llmConfig)
+      .set({ docCanonica: trimmed, docCanonicaUpdatedAt: now, updatedBy: current.id })
+      .where(eq(llmConfig.id, "default"))
+  } else {
+    // Row doesn't exist yet — create with defaults for the other fields
+    await db.insert(llmConfig).values({
+      id: "default",
+      systemPrompt: DEFAULT_SYSTEM_PROMPT,
+      numVerbos: 12,
+      updatedAt: now,
+      updatedBy: current.id,
+      docCanonica: trimmed,
+      docCanonicaUpdatedAt: now,
+    })
+  }
+  revalidatePath("/admin")
 }
 
 export async function saveLlmConfig(systemPrompt: string, numVerbos: number) {
