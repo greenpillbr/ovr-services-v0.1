@@ -39,6 +39,9 @@ import {
   CheckCircle,
   Eye,
   MoreHorizontal,
+  Upload,
+  FileText,
+  XCircle,
 } from "lucide-react"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -713,22 +716,97 @@ function LlmTab({ config }: { config: LlmConfigData }) {
   const [saved, setSaved] = useState(false)
   const [fieldError, setFieldError] = useState<{ prompt?: string; numVerbos?: string }>({})
 
-  // Canonical documentation state (independent save)
-  const [doc, setDoc] = useState(config.docCanonica ?? "")
+  // Canonical documentation — file upload state
+  const MAX_FILES = 8
+  const MAX_SIZE_MB = 20
+  const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024
+  const ACCEPTED_EXTS = [".txt", ".md", ".csv", ".json"]
+
+  interface DocFile { name: string; size: number; content: string }
+
+  const [docFiles, setDocFiles] = useState<DocFile[]>([])
   const [docSaving, setDocSaving] = useState(false)
   const [docSaved, setDocSaved] = useState(false)
   const [docError, setDocError] = useState<string | null>(null)
-  const isDocDirty = doc !== (config.docCanonica ?? "")
+  const [dragOver, setDragOver] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const hasExistingDoc = Boolean(config.docCanonica)
+
+  const readFileAsText = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = (e) => resolve(e.target?.result as string)
+      reader.onerror = () => reject(new Error(`Erro ao ler ${file.name}`))
+      reader.readAsText(file, "utf-8")
+    })
+
+  const validateAndAddFiles = async (incoming: File[]) => {
+    setDocError(null)
+    const invalidExt = incoming.find(
+      (f) => !ACCEPTED_EXTS.some((ext) => f.name.toLowerCase().endsWith(ext))
+    )
+    if (invalidExt) {
+      setDocError(`Tipo não suportado: "${invalidExt.name}". Use ${ACCEPTED_EXTS.join(", ")}.`)
+      return
+    }
+    const overSize = incoming.find((f) => f.size > MAX_SIZE_BYTES)
+    if (overSize) {
+      setDocError(`"${overSize.name}" excede ${MAX_SIZE_MB} MB.`)
+      return
+    }
+    if (docFiles.length + incoming.length > MAX_FILES) {
+      setDocError(`Máximo de ${MAX_FILES} arquivos. Você já tem ${docFiles.length}.`)
+      return
+    }
+    const duplicates = incoming.filter((f) => docFiles.some((d) => d.name === f.name))
+    if (duplicates.length > 0) {
+      setDocError(`Arquivo duplicado: "${duplicates[0].name}".`)
+      return
+    }
+    try {
+      const read = await Promise.all(
+        incoming.map(async (f) => ({ name: f.name, size: f.size, content: await readFileAsText(f) }))
+      )
+      setDocFiles((prev) => [...prev, ...read])
+      setDocSaved(false)
+    } catch (e) {
+      setDocError(e instanceof Error ? e.message : "Erro ao ler arquivo.")
+    }
+  }
+
+  const removeDocFile = (name: string) => {
+    setDocFiles((prev) => prev.filter((f) => f.name !== name))
+    setDocSaved(false)
+    setDocError(null)
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    validateAndAddFiles(Array.from(e.dataTransfer.files))
+  }
+
+  const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      validateAndAddFiles(Array.from(e.target.files))
+      e.target.value = ""
+    }
+  }
+
+  const buildCombinedDoc = () =>
+    docFiles
+      .map((f) => `## ${f.name}\n\n${f.content.trim()}`)
+      .join("\n\n---\n\n")
 
   const handleSaveDoc = async () => {
     setDocError(null)
-    if (doc.trim().length > 0 && doc.trim().length < 10) {
-      setDocError("A documentação deve ter ao menos 10 caracteres.")
+    if (docFiles.length === 0) {
+      setDocError("Adicione ao menos um arquivo antes de salvar.")
       return
     }
     setDocSaving(true)
     try {
-      await saveDocCanonica(doc.trim() || null)
+      await saveDocCanonica(buildCombinedDoc())
       setDocSaved(true)
       setTimeout(() => setDocSaved(false), 3000)
     } catch (e) {
@@ -736,6 +814,23 @@ function LlmTab({ config }: { config: LlmConfigData }) {
     } finally {
       setDocSaving(false)
     }
+  }
+
+  const handleClearDoc = async () => {
+    setDocError(null)
+    setDocFiles([])
+    setDocSaved(false)
+    try {
+      await saveDocCanonica(null)
+    } catch (e) {
+      setDocError(e instanceof Error ? e.message : "Erro ao limpar.")
+    }
+  }
+
+  const formatBytes = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   }
 
   const isDirty =
@@ -791,16 +886,17 @@ function LlmTab({ config }: { config: LlmConfigData }) {
         )}
       </div>
 
-      {/* Canonical documentation */}
+      {/* Canonical documentation — file upload */}
       <NeumorphicCard>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="space-y-3">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-2 flex-wrap">
             <div>
               <label className="block text-sm font-semibold text-gray-700">
                 Documentação canônica
               </label>
               <p className="text-xs text-gray-400 leading-relaxed mt-0.5">
-                Referência autoritativa injetada em cada chamada ao LLM. O modelo usa este conteúdo para melhorar a precisão de classificação de verbos e categorias. Pode ser substituída ou atualizada a qualquer momento.
+                Arquivos de referência injetados em cada chamada ao LLM. Máx. {MAX_FILES} arquivos · {MAX_SIZE_MB} MB por arquivo · {ACCEPTED_EXTS.join(", ")}
               </p>
             </div>
             {config.docCanonicaUpdatedAt && (
@@ -809,23 +905,103 @@ function LlmTab({ config }: { config: LlmConfigData }) {
               </span>
             )}
           </div>
-          <textarea
-            value={doc}
-            onChange={(e) => { setDoc(e.target.value); setDocError(null); setDocSaved(false) }}
-            rows={10}
-            placeholder="Cole aqui a documentação canônica (definições, exemplos de verbos, regras de classificação, etc.)..."
-            className={`w-full px-4 py-3 rounded-2xl text-sm text-gray-800 font-mono bg-[#f0f3fa] shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff] outline-none resize-y focus:ring-2 leading-relaxed placeholder:text-gray-400 ${docError ? "ring-2 ring-red-400" : "focus:ring-[#2d5a27]/20"}`}
-          />
+
+          {/* Existing doc notice */}
+          {hasExistingDoc && docFiles.length === 0 && (
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-[#f0f3fa] shadow-[inset_2px_2px_5px_#d1d9e6,inset_-2px_-2px_5px_#ffffff]">
+              <div className="flex items-center gap-2 text-xs text-gray-600">
+                <FileText className="w-4 h-4 text-[#2d5a27] shrink-0" />
+                <span>Há documentação canônica ativa. Envie novos arquivos para substituí-la.</span>
+              </div>
+              <button
+                onClick={handleClearDoc}
+                className="text-xs text-red-400 hover:text-red-600 transition shrink-0 flex items-center gap-1"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                Remover
+              </button>
+            </div>
+          )}
+
+          {/* Drop zone */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Área para soltar arquivos"
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => e.key === "Enter" && fileInputRef.current?.click()}
+            className={`relative flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-6 py-8 cursor-pointer transition-all select-none
+              ${dragOver
+                ? "border-[#2d5a27] bg-[#2d5a27]/5 shadow-[inset_4px_4px_8px_#d1d9e6,inset_-4px_-4px_8px_#ffffff]"
+                : "border-gray-300 bg-[#f0f3fa] shadow-[inset_2px_2px_6px_#d1d9e6,inset_-2px_-2px_6px_#ffffff] hover:border-gray-400"
+              }
+              ${docFiles.length >= MAX_FILES ? "pointer-events-none opacity-50" : ""}
+            `}
+          >
+            <div className={`w-10 h-10 rounded-2xl flex items-center justify-center shadow-[4px_4px_10px_#d1d9e6,-4px_-4px_10px_#ffffff] ${dragOver ? "text-[#2d5a27]" : "text-gray-400"}`}>
+              <Upload className="w-5 h-5" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-medium text-gray-700">
+                {dragOver ? "Solte os arquivos aqui" : "Arraste arquivos ou clique para selecionar"}
+              </p>
+              <p className="text-xs text-gray-400 mt-0.5">
+                {docFiles.length}/{MAX_FILES} arquivos · {ACCEPTED_EXTS.join(", ")}
+              </p>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ACCEPTED_EXTS.join(",")}
+              className="sr-only"
+              onChange={handleFilePick}
+            />
+          </div>
+
+          {/* File list */}
+          <AnimatePresence initial={false}>
+            {docFiles.map((f) => (
+              <motion.div
+                key={f.name}
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: 10 }}
+                transition={{ duration: 0.15 }}
+                className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-[#f0f3fa] shadow-[inset_2px_2px_5px_#d1d9e6,inset_-2px_-2px_5px_#ffffff]"
+              >
+                <FileText className="w-4 h-4 text-[#2d5a27] shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-700 truncate font-medium">{f.name}</p>
+                  <p className="text-[11px] text-gray-400">{formatBytes(f.size)}</p>
+                </div>
+                <button
+                  onClick={() => removeDocFile(f.name)}
+                  aria-label={`Remover ${f.name}`}
+                  className="text-gray-400 hover:text-red-500 transition shrink-0"
+                >
+                  <XCircle className="w-4 h-4" />
+                </button>
+              </motion.div>
+            ))}
+          </AnimatePresence>
+
+          {/* Error */}
           {docError && (
-            <p className="text-xs text-red-500 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3 shrink-0" />
+            <p className="text-xs text-red-500 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               {docError}
             </p>
           )}
+
+          {/* Actions */}
           <div className="flex items-center gap-3 flex-wrap pt-1">
             <NeumorphicButton
               onClick={handleSaveDoc}
-              disabled={docSaving || !isDocDirty}
+              disabled={docSaving || docFiles.length === 0}
               className="flex items-center gap-2"
             >
               {docSaving ? (
@@ -835,16 +1011,16 @@ function LlmTab({ config }: { config: LlmConfigData }) {
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              {docSaved ? "Salvo!" : docSaving ? "Salvando..." : "Salvar documentação"}
+              {docSaved ? "Salvo!" : docSaving ? "Salvando..." : `Aplicar ${docFiles.length > 0 ? `(${docFiles.length} arquivo${docFiles.length > 1 ? "s" : ""})` : ""}`}
             </NeumorphicButton>
-            {isDocDirty && !docSaving && (
+            {docFiles.length > 0 && !docSaving && (
               <NeumorphicButton
                 variant="secondary"
-                onClick={() => { setDoc(config.docCanonica ?? ""); setDocError(null) }}
+                onClick={() => { setDocFiles([]); setDocError(null); setDocSaved(false) }}
                 className="flex items-center gap-2"
               >
                 <RotateCcw className="w-4 h-4" />
-                Descartar
+                Limpar seleção
               </NeumorphicButton>
             )}
             {docSaved && (
